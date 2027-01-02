@@ -14,7 +14,7 @@ mod registry;
 #[cfg(test)]
 use super::UiReadSnapshot;
 use super::UiTreeEntry;
-use super::descriptor::{AnchoredTree, CaptureMode};
+use super::descriptor::{AnchoredTree, CaptureMode, PressTarget};
 use postretro_scripting_core::data_descriptors::RegisteredUiTree;
 pub use registry::{ScopeTier, UiTreeRegistry};
 
@@ -31,16 +31,16 @@ impl ModalInstance {
 }
 
 /// One tree currently on the modal stack: its registry name, the descriptor
-/// instance pushed, and the optional `onCommit` reaction carried from the
-/// `PushTree` that opened it. `on_commit` is carried on the stack entry; the App
-/// fires it from the text-entry commit path.
+/// instance pushed, and the optional `onCommit` carried from the `PushTree` that
+/// opened it. `on_commit` is carried on the stack entry; the App runs it from the
+/// text-entry commit path.
 #[derive(Debug, Clone, PartialEq)]
 struct StackedTree {
     instance: ModalInstance,
     name: String,
     descriptor: AnchoredTree,
     tier: ScopeTier,
-    on_commit: Option<String>,
+    on_commit: Option<PressTarget>,
     hide_below: bool,
     /// An event opened it ([`ModalStack::push_for_event`]).
     by_event: bool,
@@ -212,14 +212,14 @@ impl ModalStack {
     /// An unknown name warns and is a no-op — never a panic. `on_commit` is
     /// carried onto the entry so the App can fire it from the text-entry commit
     /// path.
-    pub fn push_named(&mut self, name: &str, on_commit: Option<String>) {
+    pub fn push_named(&mut self, name: &str, on_commit: Option<PressTarget>) {
         self.push_registered(name, on_commit, false);
     }
 
     /// Push a registered tree an event opened, as [`Self::push_named`]. The
     /// event may run again before the player has closed it, so a tree already
     /// up with the same `on_commit` stays as it is.
-    pub fn push_for_event(&mut self, name: &str, on_commit: Option<String>) {
+    pub fn push_for_event(&mut self, name: &str, on_commit: Option<PressTarget>) {
         let up = |tree: &StackedTree| tree.name == name && tree.on_commit == on_commit;
         if self.stack.iter().any(up) {
             log::debug!("[UI] `{name}` is open already; its event opens it once");
@@ -228,7 +228,7 @@ impl ModalStack {
         self.push_registered(name, on_commit, true);
     }
 
-    fn push_registered(&mut self, name: &str, on_commit: Option<String>, by_event: bool) {
+    fn push_registered(&mut self, name: &str, on_commit: Option<PressTarget>, by_event: bool) {
         let Some((tier, descriptor, hide_below)) = self
             .registry
             .resolve_pushable(name)
@@ -379,12 +379,12 @@ impl ModalStack {
             .and_then(|t| t.descriptor.text_entry_target.as_deref())
     }
 
-    /// The TOP tree's `on_commit` reaction, carried from the `PushTree` that
-    /// opened it (M13 Text-Entry, Task 3). Fired by the App on commit (Enter or the
-    /// `done` key), then the tree is popped. `None` when the stack is empty or the
-    /// top tree carries no commit reaction.
-    pub fn active_on_commit(&self) -> Option<&str> {
-        self.stack.last().and_then(|t| t.on_commit.as_deref())
+    /// What the TOP tree's commit does, carried from the `PushTree` that opened
+    /// it: the App fires the reaction or asks the host on commit (Enter or the
+    /// `done` key), then pops the tree. `None` when the stack is empty or the top
+    /// tree carries no commit.
+    pub fn active_on_commit(&self) -> Option<&PressTarget> {
+        self.stack.last().and_then(|t| t.on_commit.as_ref())
     }
 
     /// Every retained live-stack entry, bottom→top. This is the ownership view:
@@ -515,7 +515,7 @@ mod tests {
         register_pushable(&mut stack, "pauseMenu", capturing());
         assert!(stack.is_empty());
 
-        stack.push_named("pauseMenu", Some("resume".to_string()));
+        stack.push_named("pauseMenu", Some("resume".into()));
         assert_eq!(stack.len(), 1);
         assert_eq!(stack.active_name(), Some("pauseMenu"));
     }
@@ -545,7 +545,7 @@ mod tests {
         assert_eq!(names(&stack), ["shop", "confirm"]);
 
         // Committed, it would run something else: another dialog.
-        stack.push_for_event("shop", Some("buy".to_string()));
+        stack.push_for_event("shop", Some("buy".into()));
         assert_eq!(names(&stack), ["shop", "confirm", "shop"]);
 
         stack.clear_pushed();
@@ -840,12 +840,12 @@ mod tests {
     fn on_commit_is_carried_through_the_snapshot_entry() {
         let mut stack = ModalStack::new();
         register_pushable(&mut stack, "dialog", capturing());
-        stack.push_named("dialog", Some("onYes".to_string()));
+        stack.push_named("dialog", Some("onYes".into()));
 
         let snapshot = stack.build_snapshot(HashMap::new(), 0.0);
         assert_eq!(
-            snapshot.trees[0].on_commit.as_deref(),
-            Some("onYes"),
+            snapshot.trees[0].on_commit,
+            Some("onYes".into()),
             "the onCommit reaction rides the entry (carried, not fired)",
         );
     }
@@ -883,8 +883,8 @@ mod tests {
         // exposed for the App to fire on commit; a tree pushed without one reads None.
         let mut stack = ModalStack::new();
         register_pushable(&mut stack, "dialog", capturing());
-        stack.push_named("dialog", Some("onNameEntered".to_string()));
-        assert_eq!(stack.active_on_commit(), Some("onNameEntered"));
+        stack.push_named("dialog", Some("onNameEntered".into()));
+        assert_eq!(stack.active_on_commit(), Some(&"onNameEntered".into()));
 
         stack.push_named("dialog", None);
         assert_eq!(stack.active_on_commit(), None);

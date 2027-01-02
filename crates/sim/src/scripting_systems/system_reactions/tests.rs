@@ -599,7 +599,7 @@ fn show_dialog_dispatch_enqueues_push_tree_with_on_commit() {
         vec![SystemReactionCommand::PushTree {
             audience: None,
             tree: "pauseMenu".to_string(),
-            on_commit: Some("resumeGame".to_string()),
+            on_commit: Some("resumeGame".into()),
             commit_target: None,
             by_event: true,
         }]

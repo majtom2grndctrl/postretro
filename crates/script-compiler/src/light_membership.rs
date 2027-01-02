@@ -120,8 +120,9 @@ const DATA_SCRIPT_LUAU: &str = include_str!("../../../sdk/lib/data_script.luau")
 /// mirroring scripting-core's `evaluate_data_script_sdk`.
 /// `equipment` comes first: `entityReferences` and `commands` read its
 /// builders at load. `transactions` comes after `entityReferences` and
-/// `impactEvents`, and before `playerEvents`, which reads it. Both event chunks
-/// come before `commands`, which reads their builders at load. Order must match scripting-core's
+/// `impactEvents`, `playerRequests` after `impactEvents`, and both before
+/// `playerEvents` and `reactions`, which read them. Both event chunks come
+/// before `commands`, which reads their builders at load. Order must match scripting-core's
 /// `DATA_SCRIPT_PART_SOURCES`; a test enforces it.
 const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
     (
@@ -163,6 +164,11 @@ const DATA_SCRIPT_PART_LUAU: &[(&str, &str, &str)] = &[
         "transactions",
         include_str!("../../../sdk/lib/data_script/transactions.luau"),
         "sdk/lib/data_script/transactions.luau",
+    ),
+    (
+        "playerRequests",
+        include_str!("../../../sdk/lib/data_script/player_requests.luau"),
+        "sdk/lib/data_script/player_requests.luau",
     ),
     (
         "playerEvents",
@@ -728,6 +734,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "shotFired",
     "transacted",
     "refused",
+    "requested",
     "entersLifeState",
     "wait",
     "fire",
@@ -753,6 +760,7 @@ const DATA_SCRIPT_FIELDS: &[&str] = &[
     "defineDamageType",
     "defineStatus",
     "defineTransaction",
+    "definePlayerRequest",
     "defineAttackToken",
     "defaultToken",
     "fists",

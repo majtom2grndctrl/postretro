@@ -2,9 +2,11 @@
 //! once per authoritative tick after the tick settles, and the discrete
 //! sources, applied before that evaluation: `assistReceived` / `assistGiven`
 //! from the tick's assist completions, `pickedUp` from its takes, `shotFired`
-//! from its shots, and `transacted` and `refused` from its sales.
+//! from its shots, `transacted` and `refused` from its sales, and `requested`
+//! from what its players asked for.
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 
+mod ask_sources;
 #[cfg(test)]
 mod assist_ordering_tests;
 mod assist_sources;
@@ -37,8 +39,8 @@ mod validation_tests;
 
 use std::cell::RefCell;
 
-use postretro_entities::{EntityId, EntityRegistry, ScriptCtx, WeaponEmission};
-use postretro_foundation::{BoundProgram, IrNode, Seat};
+use postretro_entities::{EntityId, PlayerKey, ScriptCtx, WeaponEmission};
+use postretro_foundation::{BoundProgram, IrNode};
 use postretro_scripting_core::data_descriptors::{PlayerEventEdge, PlayerEventSource};
 use postretro_scripting_core::ir_player_scope::PlayerConditionScope;
 use postretro_scripting_core::ir_scopes::DispatchScope;
@@ -50,22 +52,6 @@ use crate::sim::assist::AssistCompletion;
 use crate::sim::touch::ItemTaken;
 use crate::spawner::SpawnContext;
 use crate::trigger_commands::{BoundTriggerCommand, TriggerFireContext};
-
-/// A player's identity for edge memory. A seat survives disconnect holds and
-/// reclaims; the pawn and the connection id do not. The marked local pawn is
-/// a player even when no seat ledger bound it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PlayerKey {
-    Seat(Seat),
-    Unseated(EntityId),
-}
-
-/// The player identity a fire's residual routes to.
-fn player_key(registry: &EntityRegistry, pawn: EntityId) -> PlayerKey {
-    registry
-        .seat_for_pawn(pawn)
-        .map_or(PlayerKey::Unseated(pawn), PlayerKey::Seat)
-}
 
 /// What happened in one tick that a discrete source fires on.
 #[derive(Debug, Clone, Copy, Default)]
@@ -136,6 +122,19 @@ enum BoundTrigger {
         transaction: Option<String>,
         item: Option<String>,
     },
+    /// `requested(request, { when? })`: fired as the ask is handled, for who
+    /// asked.
+    Requested {
+        request: String,
+        when: Option<BoundWhen>,
+    },
+}
+
+/// A Bool over one player, read when something happens to them.
+struct BoundWhen {
+    program: BoundProgram<PlayerConditionScope>,
+    /// The per-player scope inputs it reads.
+    inputs: Vec<usize>,
 }
 
 /// The installed player events of one level, with their edge memory.
@@ -193,10 +192,11 @@ impl PlayerEventTable {
         self.residuals.get(handle.0).map(Vec::as_slice)
     }
 
-    /// Apply this tick's assist completions, takes, shots and sales, then
-    /// evaluate every condition against the settled tick, then apply every edge
-    /// fire's in-tick commands and the sales those made, appending frame-end
-    /// residuals to `residuals` in that order.
+    /// Apply this tick's assist completions, takes, shots and sales, then answer
+    /// what its players asked for, then evaluate every condition against the
+    /// settled tick, then apply every edge fire's in-tick commands and the sales
+    /// those made, appending frame-end residuals to `residuals` in that order.
+    /// Asks are answered where the level has no player event too.
     ///
     /// Discrete sources apply before the snapshot, so this tick's conditions
     /// see their writes; no edge fire's writes are visible to this tick's
@@ -208,12 +208,15 @@ impl PlayerEventTable {
         residuals: &mut Vec<PlayerEventResidual>,
     ) {
         if self.events.is_empty() {
+            self.answer_asks(script_ctx, residuals);
             script_ctx.sales.borrow_mut().take_attempts();
             return;
         }
         self.apply_assist_completions(script_ctx, tick.assist_completions, residuals);
         self.apply_takes_and_shots(script_ctx, &tick, residuals);
+        // What the tick's triggers sold is heard before the first ask.
         let mut retries = self.report_sales(script_ctx, residuals);
+        retries.extend(self.answer_asks(script_ctx, residuals));
         {
             let registry = script_ctx.registry.borrow();
             let slot_table = script_ctx.slot_table.borrow();

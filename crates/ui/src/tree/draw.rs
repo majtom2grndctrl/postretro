@@ -8,7 +8,7 @@ use taffy::prelude::Layout;
 use unicode_segmentation::UnicodeSegmentation;
 
 use super::super::descriptor::{
-    BarMax, BindSource, Border, ColorValue, PanelBind, SliderBind, TextBind,
+    BarMax, BindSource, Border, ColorValue, PanelBind, PressTarget, SliderBind, TextBind,
 };
 use super::super::layout::Anchor;
 use super::super::{UiBorder, UiDrawList, UiInstance, UiRingInstance, UiText};
@@ -110,13 +110,13 @@ pub struct FocusRect {
 #[derive(Debug, Clone, PartialEq)]
 pub enum NodeInteraction {
     /// A `button`: activation (confirm/click) routes `on_press` through the App's
-    /// reserved-action-or-named-reaction seam.
+    /// reserved-action, named-reaction or ask seam.
     /// `repeat_on_hold`, when present, opts the button into activation-repeat: a
     /// HELD confirm re-fires `on_press` on the focus engine's hold-to-repeat clock
     /// (on-screen keyboard backspace pattern). Absent keeps the single-fire rule
     /// (one activation per press).
     Button {
-        on_press: String,
+        on_press: PressTarget,
         repeat_on_hold: Option<RepeatPolicy>,
     },
     /// A `slider`: a captured nav wire in `captures_nav` steps the bound slot's

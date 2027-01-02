@@ -20,6 +20,7 @@ local TRIGGER_TARGET = commands.TRIGGER_TARGET
 local TELEPORTER_TARGET = commands.TELEPORTER_TARGET
 local SEAM_TARGET = commands.SEAM_TARGET
 local ITEM_SPAWN_TARGET = commands.ITEM_SPAWN_TARGET
+local askHandle = __postretroDataScriptParts.playerRequests.askHandle
 -- The emitter token carries its own wire spelling, so `playSound` (a separate
 -- prelude chunk) lowers it without seeing this chunk's private tokens.
 local EMITTER_TARGET = table.freeze({ __wire = "@emitter" })
@@ -54,7 +55,16 @@ end
 --- Resolves exactly as a trigger member's `on` resolves its `fire` entries. Luau has
 --- no phantom-typed scope gate; a scoped reaction fired this way is rejected
 --- at install (V4b), not at author time.
-function ReactionsSdk.fire(reaction: Reaction<any> | string): {SequenceStep}
+---
+--- Given a transaction or a player request it asks the host for it, for the
+--- player who pressed, and the body goes on without waiting for the answer.
+--- Only what a button or a text entry runs may ask: a trigger or player event
+--- knows its player already and can act.
+function ReactionsSdk.fire(reaction: Reaction<any> | Transaction | PlayerRequest | string): {SequenceStep}
+  local ask = askHandle(reaction)
+  if ask ~= nil then
+    return { { id = "@fire", primitive = "fire", args = { ask = ask } } :: any }
+  end
   local event = if type(reaction) == "string" then reaction else (reaction :: Reaction<any>).name
   return { { id = "@fire", primitive = "fire", args = { event = event } } :: any }
 end

@@ -18,11 +18,12 @@ pub(crate) const TRANSACT: &str = "transact";
 
 /// The player of `pawn` asks for the transaction `name`: they pay and it gives
 /// all it lists, or nothing changes. A player event reports either. The name is
-/// looked up now, so a hot reload's transactions are the ones on sale.
+/// looked up now, so a hot reload's transactions are the ones on sale. Nothing
+/// is for sale in a level behind the frontend menu.
 ///
 /// The caller holds no borrow of the slot table or of the sales.
 pub fn transact(registry: &mut EntityRegistry, ctx: &ScriptCtx, pawn: EntityId, name: &str) {
-    if !group_commands_apply_here(ctx) {
+    if !group_commands_apply_here(ctx) || registry.is_backdrop() {
         return;
     }
     let mut players = Vec::new();

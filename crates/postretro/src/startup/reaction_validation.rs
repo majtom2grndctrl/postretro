@@ -319,8 +319,8 @@ pub(crate) fn validate_reaction_bodies_pass_a(script_ctx: &ScriptCtx) {
         let mut retained: Vec<SequenceStep> = Vec::with_capacity(steps.len());
         let mut dropped_any = false;
         for (step_index, step) in steps.iter().enumerate() {
-            if matches!(step.id, SequenceTarget::Fire) {
-                match step.args.get("event").and_then(serde_json::Value::as_str) {
+            if matches!(step.id, SequenceTarget::Fire) && step.fired_ask().is_none() {
+                match step.fired_reaction() {
                     Some(event)
                         if data_registry.awaits_level_set || known_reactions.contains(event) =>
                     {
@@ -549,10 +549,7 @@ pub(crate) fn validate_trigger_coupled_pass_b(
             // descriptor shape that made a raw/string call invalid.
             if let Some((step_index, event, requirement)) =
                 steps.iter().enumerate().find_map(|(step_index, step)| {
-                    if !matches!(step.id, SequenceTarget::Fire) {
-                        return None;
-                    }
-                    let event = step.args.get("event")?.as_str()?;
+                    let event = step.fired_reaction()?;
                     let requirement = scoped_fire_targets.get(event)?;
                     Some((step_index, event, requirement))
                 })

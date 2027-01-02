@@ -1062,6 +1062,8 @@ pub struct EntityRegistry {
     bodies_inside: bodies_inside::BodiesInside,
     /// Set while the level is not whole yet; see [`EntityRegistry::hold_level`].
     level_hold: Option<level_hold::LevelHold>,
+    /// The level runs behind the frontend menu, and nobody is playing it.
+    backdrop: bool,
     /// Engine-internal selection for the one local player pawn driven by the
     /// Phase 0 sim command. Not script-visible and not a tag/KVP, so it cannot
     /// affect world queries or authored entity properties.
@@ -1166,6 +1168,7 @@ impl EntityRegistry {
             hidden_from_scripts: HashSet::new(),
             bodies_inside: Default::default(),
             level_hold: None,
+            backdrop: false,
             local_player_pawn: None,
             pawn_seats: HashMap::new(),
             inventory_owners: HashMap::new(),
@@ -1245,6 +1248,16 @@ impl EntityRegistry {
     /// unbinding paths run for seats that may never have carried a pawn.
     pub fn clear_pawn_seat(&mut self, pawn: EntityId) {
         self.pawn_seats.remove(&pawn);
+    }
+
+    /// Mark whether the level runs behind the frontend menu. Nothing in one is
+    /// taken or sold.
+    pub fn set_backdrop(&mut self, backdrop: bool) {
+        self.backdrop = backdrop;
+    }
+
+    pub fn is_backdrop(&self) -> bool {
+        self.backdrop
     }
 
     /// Resolve the session seat that owns `pawn`, if any.
@@ -1999,6 +2012,7 @@ impl EntityRegistry {
         self.map_groups = MapGroups::default();
         self.hidden_from_scripts.clear();
         self.level_hold = None;
+        self.backdrop = false;
         self.forget_bodies_inside();
         self.impact_dispatches.clear();
         self.statuses.clear();

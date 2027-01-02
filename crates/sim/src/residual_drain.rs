@@ -3,7 +3,8 @@
 //! See: context/lib/scripting.md §12 (Player events)
 
 use postretro_entities::{
-    EntityId, EntityRegistry, FireOrigin, FireSubject, ScriptCtx, SystemCommandFireContext,
+    EntityId, EntityRegistry, FireOrigin, FireSubject, PlayerKey, ScriptCtx,
+    SystemCommandFireContext,
 };
 use postretro_foundation::Seat;
 use postretro_scripting_core::reaction_dispatch::{
@@ -14,7 +15,7 @@ use postretro_scripting_core::reaction_registry::{
 };
 use postretro_scripting_core::sequence::SequencedPrimitiveRegistry;
 
-use crate::player_events::{PlayerEventResidual, PlayerEventTable, PlayerKey};
+use crate::player_events::{PlayerEventResidual, PlayerEventTable};
 use crate::scripting_systems::reaction_scheduler::ReactionScheduler;
 use crate::trigger_bindings::{TriggerBindingTable, TriggerResidualHandle};
 use crate::trigger_system::{PlayerId, TriggerSystem};

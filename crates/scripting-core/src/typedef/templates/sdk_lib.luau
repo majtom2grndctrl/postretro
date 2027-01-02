@@ -629,7 +629,7 @@ export type StopAttackPoolStep = {
 --- when omitted by the author.
 export type WaitArgs = { durationMs: number, interruptible: boolean }
 --- Control-step payload for `FireStep`: the resolved reaction dispatch address.
-export type FireArgs = { event: string }
+export type FireArgs = { event: string } | { ask: Transaction | PlayerRequest }
 
 --- Control step: enrolls the rest of the sequence body with the host
 --- scheduler and stops; the remaining steps resume after `durationMs`
@@ -1303,8 +1303,8 @@ export type PlayerGroup = {
   --- player, or, for `assistReceived()` / `assistGiven()`, once per completed
   --- assist on its target or helper, or, for `pickedUp(item?)`, once per item
   --- taken, or, for `shotFired(weapon?)`, once per shot, or, for
-  --- `transacted(transaction?)` / `refused(what?)`, once per try at buying.
-  --- Evaluated on the host
+  --- `transacted(transaction?)` / `refused(what?)`, once per try at buying,
+  --- or, for `requested(request)`, once per ask. Evaluated on the host
   --- (and in single player) once per authoritative tick, after the tick settles; a connected
   --- client registers nothing. Effective only when returned under a
   --- manifest's `playerEvents`; `options.levels` scopes a `ModManifest` entry.
@@ -1312,15 +1312,17 @@ export type PlayerGroup = {
 }
 --- What a player event fires on. Build it with `becomes(cond)`,
 --- `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`,
---- `shotFired(weapon?)`, `transacted(transaction?)` or `refused(what?)`.
+--- `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or
+--- `requested(request)`.
 export type PlayerEventEdge = { __playerEventEdge: true }
 --- `levels` scopes a `ModManifest` entry to matching map tags; a level
 --- script's entry must omit it.
 export type PlayerEventOptions = { levels: {string}? }
 --- One `playerEvents` entry, as `players():on` builds it. A discrete source
 --- (`assistReceived` / `assistGiven` / `pickedUp` / `shotFired` /
---- `transacted` / `refused`) carries no condition.
-export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused", condition: RuntimeValue?, item: string?, weapon: string?, transaction: string?, fire: {string}, levels: {string}? }
+--- `transacted` / `refused` / `requested`) carries no condition; `requested`
+--- may carry a `when`.
+export type PlayerEventDescriptor = { edge: "becomes" | "ceases" | "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused" | "requested", condition: RuntimeValue?, item: string?, weapon: string?, transaction: string?, request: string?, when: RuntimeValue?, fire: {string}, levels: {string}? }
 --- Test the evaluated player in player events, or the local player in crossings.
 declare function inLifeState(name: string): BoolRef
 --- Fire when `cond` turns true for a player. Inside `cond`, a plain read of a
@@ -1361,6 +1363,12 @@ declare function transacted(transaction: Transaction?): PlayerEventEdge
 --- item for sale alone; omit it to hear every refusal. A free item left lying
 --- fires nothing. No condition.
 declare function refused(what: (Transaction | EntityTypeDescriptor)?): PlayerEventEdge
+--- Fire on a player who asked for `request` from a button or a text entry:
+--- `on.player` is the asker. `when` is a condition over them that must hold; of
+--- two events that hear one press, both read theirs before either reaction
+--- runs. A dead or downed player's request is heard too, so refuse it with
+--- `when` where that is wrong.
+declare function requested(request: PlayerRequest, options: { when: BoolRef? }?): PlayerEventEdge
 --- Address NPCs, optionally narrowed to those carrying `tag`. Resolved when
 --- each command takes effect, sequence steps included.
 declare function npcs(filter: NpcGroupFilter?): NpcGroup
@@ -1376,8 +1384,11 @@ declare function wait(durationMs: number, opts: { interruptible: boolean? }?): {
 --- Dispatch a named reaction by handle or name from inside a sequence body,
 --- resolved exactly as a trigger member's `on` resolves its `fire` entries. Luau
 --- has no phantom-typed scope gate; a scoped reaction fired this way is
---- rejected at install (V4b), not at author time.
-declare function fire(reaction: Reaction<any> | string): {SequenceStep}
+--- rejected at install (V4b), not at author time. Given a transaction or a
+--- player request it asks the host for it, for the player who pressed, and the
+--- body goes on without waiting for the answer; only what a button or a text
+--- entry runs may ask.
+declare function fire(reaction: Reaction<any> | Transaction | PlayerRequest | string): {SequenceStep}
 
 --- Stamp a shared map-tag scope onto each reaction in a plain list. `tags` are
 --- matched against `ModMapEntry.tags`; omit scoping for every level.
@@ -1493,7 +1504,7 @@ declare function screenShake(amplitude: number, durationMs: number, frequency: n
 --- may run. A trigger or player event opens it for the players who set it off,
 --- or for `options.audience`, once however often it runs. Pure: returns a
 --- `SystemReactionStep`, no FFI.
-declare function showDialog(tree: string, onCommit: string?, options: PresentationOptions?): SystemReactionStep
+declare function showDialog(tree: string, onCommit: (string | Transaction | PlayerRequest)?, options: PresentationOptions?): SystemReactionStep
 
 --- The engine-shipped on-screen keyboard's registry name (M13 Text Entry).
 --- `openTextEntry` opens this tree; the engine loads its descriptor from
@@ -1530,13 +1541,14 @@ declare QUIT_TO_MENU_ACTION: "ui.quitToMenu"
 
 --- System reaction (M13 Text Entry): open the engine-shipped on-screen
 --- keyboard, a capturing modal that edits the `ui.textEntry` slot. Optional
---- `onCommit` (omitted when nil) names a reaction fired on commit (the on-screen
+--- `onCommit` (omitted when nil) names a reaction fired on commit, or is the
+--- transaction or player request the commit asks the host for (the on-screen
 --- `done` key or hardware Enter); `nav.cancel` closes without firing it. The same
 --- `ui.textEntry` slot also receives the hardware-keyboard path's edits. Wraps
 --- `showDialog("keyboard", onCommit)`. The optional `target` is a writable
 --- String slot the entry is for: the keyboard opens with its text and commit
 --- copies the entry into it. Pure: returns a `SystemReactionStep`.
-declare function openTextEntry(onCommit: string?, target: Ref<string>?): SystemReactionStep
+declare function openTextEntry(onCommit: (string | Transaction | PlayerRequest)?, target: Ref<string>?): SystemReactionStep
 
 --- System reaction: push the menu UI tree `tree` onto the modal stack. A
 --- v1 alias of `showDialog` (identical push behavior and audience) without
@@ -1775,6 +1787,7 @@ export type ModManifestInput = {
   defaultDamageType: DamageType?,
   statuses: {Status}?,
   attackTokens: {AttackToken}?,
+  playerRequests: {PlayerRequest}?,
   attackBudgets: { [string]: {AttackToken | AttackTokenRef} }?,
   resources: {Resource}?,
   transactions: {Transaction}?,
@@ -2018,6 +2031,15 @@ export type Status = { kind: "status", name: string, active: ComputedRef<boolean
 --- Declare a status kind. Luau passes the name explicitly. Register it with
 --- `defineMod({ statuses = { status } })`.
 declare function defineStatus(name: string, options: StatusOptions): Status
+--- Something a player may ask the host for. It crosses the manifest as
+--- `{ kind, name }`.
+export type PlayerRequest = { kind: "playerRequest", name: string }
+--- Declare something a player may ask for from a button or a text entry: name
+--- it in `onPress` or `onCommit`, or in `fire(request)` among the steps a press
+--- runs. Nothing happens until an event hears it, as
+--- `players():on(requested(request), { ... })`. Luau passes the name explicitly.
+--- Register it with `defineMod({ playerRequests = { request } })`.
+declare function definePlayerRequest(name: string): PlayerRequest
 --- A token's default budget on one target. `limit`: how much of it may be
 --- drawn on one target at once, an integer of at least 1 (default 3).
 --- `refreshMs`: how long a spent draw stays counted after its turn ends, a
@@ -2459,9 +2481,9 @@ declare function Glyph(props: GlyphProps): WidgetDescriptor
 
 --- One `Button.valueText` case: `text` shows while every condition in `when` holds. An absent or empty `when` always holds.
 export type ValueTextCase = { when: { WidgetCondition }?, text: LocalizedText }
---- Props for `Button`. `onPress` is a reaction handle or a bare name string. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive conditions; `bind`+`styleRanges` drive the highlight; `disabled`, a boolean or a Bool expression, makes it non-interactive. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`.
-export type ButtonProps = { id: string, onPress: ReactionHandleRef | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: WidgetCondition?, checked: WidgetCondition?, bind: WidgetCondition?, styleRanges: StyleRangesProp?, disabled: (boolean | BoolExpression)?, visibleWhen: WidgetCondition?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
---- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string, emitting the unchanged `onPress: string` wire form. Exactly one of `label` / `labelledBy` is required. A press may not change the game or write a per-player slot; a debug engine refuses to load a button that would.
+--- Props for `Button`. `onPress` is a reaction handle or a bare name string, or the transaction or player request the press asks the host for. Name-XOR (M13 G2): exactly one of `label` / `labelledBy`. `selected`/`checked` are reactive conditions; `bind`+`styleRanges` drive the highlight; `disabled`, a boolean or a Bool expression, makes it non-interactive. `valueText` makes the visible text follow state: the first case whose conditions all hold, else `label`.
+export type ButtonProps = { id: string, onPress: ReactionHandleRef | Transaction | PlayerRequest | string, repeatOnHold: RepeatPolicyProp?, focusNeighbors: FocusNeighborsProp?, selected: WidgetCondition?, checked: WidgetCondition?, bind: WidgetCondition?, styleRanges: StyleRangesProp?, disabled: (boolean | BoolExpression)?, visibleWhen: WidgetCondition?, role: WidgetRole?, valueText: { ValueTextCase }?, textShadow: TextShadowProp? } & ({ label: LocalizedText } | { labelledBy: string })
+--- An interactive `button`. `id` is required. `onPress` accepts a `defineReaction` handle (its `.name` is read) or a bare reaction-name string. Given a transaction or a player request, the press asks the host for it. Exactly one of `label` / `labelledBy` is required. A press may not change the game or write a per-player slot; a debug engine refuses to load a button that would.
 declare function Button(props: ButtonProps): WidgetDescriptor
 
 export type SliderValueDisplay = { min: number, max: number, suffix: string?, decimalPlaces: number? }

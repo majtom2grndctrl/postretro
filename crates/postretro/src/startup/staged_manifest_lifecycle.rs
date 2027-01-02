@@ -158,6 +158,8 @@ impl App {
             clip_mark_skips.borrow_mut().clear();
             let sales = &session.scripting.script_ctx.sales;
             sales.borrow_mut().warnings.clear();
+            let asks = &session.scripting.script_ctx.asks;
+            asks.borrow_mut().warnings.clear();
             if session.scripting.spawn_context.runtime_spawn_authority() {
                 let data = session.scripting.script_ctx.data_registry.borrow();
                 session
@@ -524,6 +526,7 @@ mod tests {
                 attack_budgets: Default::default(),
                 resources: Default::default(),
                 transactions: Default::default(),
+                player_requests: Default::default(),
                 dependency_paths: Vec::new(),
                 default_npc_life_states: None,
                 corpse_budget: None,

@@ -5,6 +5,7 @@
 
 use std::time::Instant;
 
+use postretro_foundation::asks::PressTarget;
 use postretro_level_format::data_script::DataScriptSection;
 use postretro_level_format::trigger_volumes::TriggerVolumeRecord;
 use postretro_level_loader::LevelWorld;
@@ -206,17 +207,27 @@ fn with_menus(app: &mut App, role: SchedulerRole) {
 
 /// The host and `ids` in the source one of `levels`, each clear of its plates.
 pub(super) fn shopping(levels: Levels, ids: &[u64]) -> Party {
+    playing(levels, ids, |app, role| {
+        give_health(app);
+        with_menus(app, role);
+    })
+}
+
+/// [`shopping`], where `equip` gives an engine the mod everyone plays.
+pub(super) fn playing(
+    levels: Levels,
+    ids: &[u64],
+    equip: impl Fn(&mut App, SchedulerRole),
+) -> Party {
     let mut app = seam_app();
-    give_health(&app);
-    with_menus(&mut app, SchedulerRole::Host);
+    equip(&mut app, SchedulerRole::Host);
     let mut party = Party::hosted_by(app, levels);
     party.stand_host(aside(0));
     for &id in ids {
         party.join(id);
         let guest = guest_app(&mut party, id);
         // The host's mod is the guest's too, or they agree on no slot's range.
-        give_health(guest);
-        with_menus(guest, SchedulerRole::Client);
+        equip(guest, SchedulerRole::Client);
     }
     party.until("everyone plays", |party| {
         ids.iter().all(|&id| party.relay.pawn(id).is_some())
@@ -245,7 +256,7 @@ pub(super) fn guest_app(party: &mut Party, id: u64) -> &mut App {
 }
 
 /// The player at `app` presses a button whose `onPress` is `on_press`.
-pub(super) fn press(app: &mut App, on_press: &str) {
+pub(super) fn press(app: &mut App, on_press: impl Into<PressTarget>) {
     app.session.as_mut().unwrap().ui_focus_rects = Some(FocusRectList {
         rects: vec![FocusRect {
             id: "button".to_string(),
@@ -254,7 +265,7 @@ pub(super) fn press(app: &mut App, on_press: &str) {
             group: None,
             neighbors: Default::default(),
             interaction: Some(NodeInteraction::Button {
-                on_press: on_press.to_string(),
+                on_press: on_press.into(),
                 repeat_on_hold: None,
             }),
             selected: None,
@@ -285,8 +296,18 @@ impl Solo {
         let mut app = seam_app();
         give_health(&app);
         with_menus(&mut app, SchedulerRole::Host);
+        Self::playing(app, levels)
+    }
+
+    /// The mod `app` has, in the source one of `levels`. No frame has run.
+    pub(super) fn installed(mut app: App, levels: Levels) -> Self {
         install(&mut app, SOURCE, levels(SOURCE));
-        let mut solo = Self { app, levels };
+        Self { app, levels }
+    }
+
+    /// [`Self::of`], with the mod `app` has.
+    pub(super) fn playing(app: App, levels: Levels) -> Self {
+        let mut solo = Self::installed(app, levels);
         solo.stand(aside(0));
         solo.frames(4);
         solo

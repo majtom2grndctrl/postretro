@@ -3,6 +3,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod asks;
 mod attack_mode_numbers;
 pub mod components;
 pub mod ctx;
@@ -12,6 +13,7 @@ pub mod engine_state_catalog;
 pub mod engine_state_collections;
 pub mod held_commands;
 mod life_state_table;
+mod player_key;
 pub mod presentation_binding;
 pub mod presentation_correction;
 pub mod presentation_overrides;
@@ -57,6 +59,7 @@ pub use data_registry::{
 };
 pub use engine_state_catalog::*;
 pub use held_commands::{CommandTarget, HeldCommand, HeldCommands};
+pub use player_key::PlayerKey;
 pub use postretro_foundation::{
     MAX_PENDING_PRESENTATION_SPAWNS, PoseInputs, PresentationEasing, PresentationFact,
     PresentationFacts, PresentationFade, PresentationMotion, PresentationPresenter,

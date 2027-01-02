@@ -2,6 +2,7 @@
 // See: context/lib/scripting.md
 
 use crate::registry::EntityId;
+use postretro_foundation::asks::{Ask, PressTarget};
 use postretro_foundation::ir::IrNode;
 
 /// Mod-global trigger event: a standing rule keyed by tag, declared in
@@ -121,6 +122,24 @@ pub struct SequenceStep {
     pub args: serde_json::Value,
 }
 
+impl SequenceStep {
+    /// The reaction a `fire` step dispatches.
+    pub fn fired_reaction(&self) -> Option<&str> {
+        self.fire_arg("event")?.as_str()
+    }
+
+    /// The transaction or player request a `fire` step asks the host for.
+    pub fn fired_ask(&self) -> Option<Ask> {
+        Ask::from_json(self.fire_arg("ask")?).ok()
+    }
+
+    fn fire_arg(&self, key: &str) -> Option<&serde_json::Value> {
+        matches!(self.id, SequenceTarget::Fire)
+            .then(|| self.args.get(key))
+            .flatten()
+    }
+}
+
 /// The entity kinds whose membership changes after install, so they are
 /// addressed as groups resolved when a command takes effect. Wire spelling is
 /// `"npc"` / `"player"` (`kind` on a primitive descriptor or sequence entry).
@@ -184,8 +203,10 @@ pub enum SequenceTarget {
     /// or on a client for machine-local steps. Payload-free — `durationMs` and
     /// `interruptible` ride in the step's `args`.
     Wait,
-    /// Control step: `fire`. Dispatches a named reaction on the same app drain.
-    /// Payload-free — the target `event` name rides in the step's `args`.
+    /// Control step: `fire`. Dispatches a named reaction on the same app drain,
+    /// or, from a press, asks the host for a transaction or player request.
+    /// Payload-free — the `event` name or the `ask` handle rides in the step's
+    /// `args`.
     Fire,
     /// System step: a system reaction (`playSound`, `setState`, …) with no
     /// entity target, doing what the same reaction does as a body. Payload-free
@@ -258,14 +279,22 @@ pub struct NamedReaction {
     pub descriptor: ReactionDescriptor,
 }
 
-/// Something a player presses that fires a name: a button's `onPress`, or the
-/// `onCommit` of a dialog.
+/// Something a player presses: a button's `onPress`, or the `onCommit` of a
+/// dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PressSource {
     /// What an error calls the control.
     pub control: String,
-    /// The name its press fires.
-    pub address: String,
+    /// What its press fires or asks for.
+    pub target: PressTarget,
+}
+
+/// Something that fires reactions with no press behind it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Firing {
+    /// What an error calls it.
+    pub source: String,
+    pub fires: Vec<String>,
 }
 
 /// The condition half of a state-crossing watcher. Threshold conditions fire

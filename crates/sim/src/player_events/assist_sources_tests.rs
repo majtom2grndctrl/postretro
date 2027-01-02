@@ -5,7 +5,9 @@
 //! remote-hit flush that runs between the accumulator and the pass.
 //! See: context/lib/scripting.md §12 (Player events, Assist)
 
-use postretro_foundation::{Assistable, LifeStateProfile, NumberOrIr, PlayerMovementComponent};
+use postretro_foundation::{
+    Assistable, LifeStateProfile, NumberOrIr, PlayerMovementComponent, Seat,
+};
 use postretro_scripting_core::data_descriptors::{PlayerEventDescriptor, PlayerEventTrigger};
 use postretro_test_log_capture::LogCapture;
 use serde_json::json;

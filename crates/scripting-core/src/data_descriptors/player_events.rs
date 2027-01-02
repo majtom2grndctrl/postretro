@@ -82,7 +82,7 @@ fn player_event_from_json(
         });
     };
     const EXPECTED: &str = "`becomes`, `ceases`, `assistReceived`, `assistGiven`, `pickedUp`, \
-        `shotFired`, `transacted` or `refused`";
+        `shotFired`, `transacted`, `refused` or `requested`";
     let word = match entry.get("edge") {
         Some(serde_json::Value::String(word)) => word.clone(),
         _ => {
@@ -101,7 +101,8 @@ fn player_event_from_json(
             )?,
         },
         (
-            "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused",
+            "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused"
+            | "requested",
             None,
         ) => {
             // A discrete source has no condition to filter it; one authored
@@ -123,7 +124,7 @@ fn player_event_from_json(
                 "transacted" => PlayerEventTrigger::Transacted {
                     transaction: transaction_name(entry.remove("transaction"))?,
                 },
-                _ => {
+                "refused" => {
                     let transaction = transaction_name(entry.remove("transaction"))?;
                     let item = descriptor_name(entry.remove("item"), "item")?;
                     if transaction.is_some() && item.is_some() {
@@ -133,6 +134,13 @@ fn player_event_from_json(
                     }
                     PlayerEventTrigger::Refused { transaction, item }
                 }
+                _ => PlayerEventTrigger::Requested {
+                    request: request_name(entry.remove("request"))?,
+                    when: match entry.remove("when").filter(|when| !when.is_null()) {
+                        Some(when) => Some(ir_node_from_json(when, "player-event entry `when`")?),
+                        None => None,
+                    },
+                },
             }
         }
         _ => {
@@ -165,6 +173,17 @@ fn transaction_name(value: Option<serde_json::Value>) -> Result<Option<String>, 
         Some(serde_json::Value::String(name)) if !name.is_empty() => Ok(Some(name)),
         Some(_) => Err(DescriptorError::InvalidShape {
             reason: "`transaction` must be a transaction's name".into(),
+        }),
+    }
+}
+
+/// The name of the request a `requested` event answers. Whether the mod
+/// registers it is checked where the vocabulary is known.
+fn request_name(value: Option<serde_json::Value>) -> Result<String, DescriptorError> {
+    match value {
+        Some(serde_json::Value::String(name)) if !name.is_empty() => Ok(name),
+        _ => Err(DescriptorError::InvalidShape {
+            reason: "`request` must be a player request's name".into(),
         }),
     }
 }

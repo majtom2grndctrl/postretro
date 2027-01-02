@@ -2,7 +2,7 @@
 //! try at buying something, once each, after the counts have moved.
 //! See: context/lib/scripting.md §12 (Player events) · context/lib/items.md §4
 
-use postretro_entities::{SaleAttempt, SaleOf, ScriptCtx};
+use postretro_entities::{PlayerKey, SaleAttempt, SaleOf, ScriptCtx};
 use postretro_scripting_core::group_resolution::is_player_pawn;
 
 use super::{BoundTrigger, PlayerEventResidual, PlayerEventTable};
@@ -45,7 +45,7 @@ impl PlayerEventTable {
             if !is_player_pawn(&registry, attempt.pawn) {
                 continue;
             }
-            let player = super::player_key(&registry, attempt.pawn);
+            let player = PlayerKey::of(&registry, attempt.pawn);
             for event in 0..self.events.len() {
                 if self.events[event].trigger.hears(attempt) {
                     self.fire_event(

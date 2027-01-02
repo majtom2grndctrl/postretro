@@ -974,7 +974,7 @@ fn wait_and_fire_step_types_are_emitted_in_both_sdk_surfaces() {
         "ts must declare the settled `wait` signature:\n{ts}"
     );
     assert!(
-        ts.contains("export function fire(reaction: Reaction<{}> | string): SequenceStep[];"),
+        ts.contains("export function fire(reaction: Reaction<{}> | Transaction | PlayerRequest | string): SequenceStep[];"),
         "ts `fire` must accept `Reaction<{{}}>`, not a scoped reaction:\n{ts}"
     );
     assert!(
@@ -982,13 +982,44 @@ fn wait_and_fire_step_types_are_emitted_in_both_sdk_surfaces() {
         "luau must declare the settled `wait` signature:\n{luau}"
     );
     assert!(
-        luau.contains("declare function fire(reaction: Reaction<any> | string): {SequenceStep}"),
+        luau.contains("declare function fire(reaction: Reaction<any> | Transaction | PlayerRequest | string): {SequenceStep}"),
         "luau `fire` relies on the V4b engine gate, not a type gate:\n{luau}"
     );
     assert!(
         luau.contains("wait: typeof(wait),") && luau.contains("fire: typeof(fire),"),
         "luau `require(\"postretro\")` virtual module must export wait/fire:\n{luau}"
     );
+}
+
+/// What a press may ask for is declared, asked for and heard in both SDKs.
+#[test]
+fn player_request_types_are_emitted_in_both_sdk_surfaces() {
+    use crate::scripting::typedef::register_all;
+    use postretro_entities::ctx::ScriptCtx;
+
+    let mut r = PrimitiveRegistry::new();
+    register_all(&mut r, ScriptCtx::new());
+    let ts = generate_typescript(&r);
+    let luau = generate_luau(&r);
+    for needle in [
+        "export function definePlayerRequest(): PlayerRequest;",
+        "export function definePlayerRequest(name: string): PlayerRequest;",
+        "export function requested(request: PlayerRequest, options?: { when?: BoolRef }): PlayerEventEdge;",
+        "export type FireArgs = { readonly event: string } | { readonly ask: Transaction | PlayerRequest };",
+        "onPress: ReactionHandleRef | Transaction | PlayerRequest | string;",
+    ] {
+        assert!(ts.contains(needle), "TypeScript lacks `{needle}`");
+    }
+    for needle in [
+        "declare function definePlayerRequest(name: string): PlayerRequest",
+        "declare function requested(request: PlayerRequest, options: { when: BoolRef? }?): PlayerEventEdge",
+        "export type FireArgs = { event: string } | { ask: Transaction | PlayerRequest }",
+        "onPress: ReactionHandleRef | Transaction | PlayerRequest | string,",
+        "definePlayerRequest: typeof(definePlayerRequest),",
+        "requested: typeof(requested),",
+    ] {
+        assert!(luau.contains(needle), "Luau lacks `{needle}`");
+    }
 }
 
 /// `defineStore` returns a pure flattened store handle. The generator

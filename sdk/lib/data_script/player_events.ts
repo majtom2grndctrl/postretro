@@ -1,25 +1,26 @@
 // Player-event builders: the `becomes` / `ceases` edge words, the discrete
 // `assistReceived` / `assistGiven` / `pickedUp` / `shotFired` / `transacted` /
-// `refused` sources, and the `players().on` descriptor. Pure data; effective
-// only when returned under a manifest's `playerEvents`.
+// `refused` / `requested` sources, and the `players().on` descriptor. Pure data;
+// effective only when returned under a manifest's `playerEvents`.
 // See: context/lib/scripting.md §12 (Player events)
 
 import type { RuntimeValue } from "postretro";
 import type { BoolRef, PlayerEventParams, Reaction } from "../data_script";
 import { boolNode, loweredValue } from "../util/expression_refs";
 import { itemName, weaponName } from "./equipment";
+import { playerRequestName } from "./player_requests";
 import { isTransaction, transactionName } from "./transactions";
 import { triggerEventFireNames } from "./trigger_events";
 
 /** The edge a player event fires on: `becomes` (false → true) or `ceases` (true → false). */
 export type PlayerEventEdgeWord = "becomes" | "ceases";
 
-/** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), a shot or melee swing this player made (`shotFired`), or something they bought (`transacted`) or could not buy (`refused`). */
-export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused";
+/** A discrete player-event source: an assist completed on this player (`assistReceived`) or by this player (`assistGiven`), an item this player took (`pickedUp`), a shot or melee swing this player made (`shotFired`), something they bought (`transacted`) or could not buy (`refused`), or something they asked for (`requested`). */
+export type PlayerEventDiscreteWord = "assistReceived" | "assistGiven" | "pickedUp" | "shotFired" | "transacted" | "refused" | "requested";
 
 declare const playerEventEdgeBrand: unique symbol;
 
-/** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)` or `refused(what?)`. */
+/** What a player event fires on. Build it with `becomes(cond)`, `ceases(cond)`, `assistReceived()`, `assistGiven()`, `pickedUp(item?)`, `shotFired(weapon?)`, `transacted(transaction?)`, `refused(what?)` or `requested(request)`. */
 export type PlayerEventEdge = Readonly<{
   readonly [playerEventEdgeBrand]: true;
 }>;
@@ -30,13 +31,19 @@ export type PlayerEventReaction = Reaction<{}> | Reaction<PlayerEventParams> | s
 /** `levels` scopes a `ModManifest` entry to matching map tags; a level script's entry must omit it. */
 export type PlayerEventOptions = { levels?: string[] };
 
-/** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp`, `shotFired`, `transacted` and `refused` may name the one item, weapon or transaction they hear. */
+/** One `playerEvents` entry, as `players().on` builds it. A discrete source carries no condition; `pickedUp`, `shotFired`, `transacted` and `refused` may name the one item, weapon or transaction they hear, and `requested` names its request and may carry a `when`. */
 export type PlayerEventDescriptor =
   | { edge: PlayerEventEdgeWord; condition: RuntimeValue; fire: string[]; levels?: string[] }
   | ({ edge: PlayerEventDiscreteWord; fire: string[]; levels?: string[] } & PlayerEventOnly);
 
-/** The one thing a discrete source hears. */
-type PlayerEventOnly = { item?: string; weapon?: string; transaction?: string };
+/** The one thing a discrete source hears, and what `requested` reads first. */
+type PlayerEventOnly = {
+  item?: string;
+  weapon?: string;
+  transaction?: string;
+  request?: string;
+  when?: RuntimeValue;
+};
 
 type EdgeData =
   | { edge: PlayerEventEdgeWord; condition: RuntimeValue }
@@ -111,6 +118,16 @@ export function refused(
   return discrete("refused", isTransaction(what) ? { transaction: what.name } : { item: itemName(what, "refused") });
 }
 
+/** Fire on a player who asked for `request` from a button or a text entry; `on.player` is the asker. `when` is a condition over them that must hold, read before any reaction to the same press runs. A dead or downed player's request is heard too. Host only. */
+export function requested(
+  request: import("postretro").PlayerRequest,
+  options?: { when?: BoolRef },
+): PlayerEventEdge {
+  const name = playerRequestName(request, "requested");
+  const when = options?.when;
+  return discrete("requested", when === undefined ? { request: name } : { request: name, when: lowerCondition(when) });
+}
+
 /** Build the `players().on` descriptor. */
 export function playerEvent(
   edge: PlayerEventEdge,
@@ -120,7 +137,7 @@ export function playerEvent(
   const data = edges.get(edge as object);
   if (data === undefined) {
     throw new TypeError(
-      "players().on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?), shotFired(weapon?), transacted(transaction?) or refused(what?)",
+      "players().on: `edge` must come from becomes(cond), ceases(cond), assistReceived(), assistGiven(), pickedUp(item?), shotFired(weapon?), transacted(transaction?), refused(what?) or requested(request)",
     );
   }
   const descriptor: PlayerEventDescriptor = { ...data, fire: triggerEventFireNames(fire) };

@@ -355,7 +355,7 @@ export type StopAttackPoolStep = {
 }
 
 export type WaitArgs = { durationMs: number, interruptible: boolean }
-export type FireArgs = { event: string }
+export type FireArgs = { event: string } | { ask: Transaction | PlayerRequest }
 
 --- Control step: enrolls the rest of the sequence body with the host
 --- scheduler and stops; the tail resumes after `durationMs` (rounded up to
@@ -1173,6 +1173,7 @@ for _, part in ipairs({
   dataScriptParts.attacks,
   dataScriptParts.particles,
   dataScriptParts.equipment,
+  dataScriptParts.playerRequests,
   dataScriptParts.playerEvents,
   dataScriptParts.npcEvents,
   dataScriptParts.commands,

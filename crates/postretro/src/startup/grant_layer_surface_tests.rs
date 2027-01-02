@@ -527,7 +527,7 @@ fn export_press_button(app: &mut crate::App, reaction: &str) {
             group: None,
             neighbors: Default::default(),
             interaction: Some(NodeInteraction::Button {
-                on_press: reaction.to_string(),
+                on_press: reaction.into(),
                 repeat_on_hold: None,
             }),
             selected: None,

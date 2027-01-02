@@ -42,7 +42,17 @@ export type {
   SeamTarget,
   ItemSpawnTarget,
 } from "./data_script/commands";
-export { assistGiven, assistReceived, becomes, ceases, pickedUp, refused, shotFired, transacted } from "./data_script/player_events";
+export {
+  assistGiven,
+  assistReceived,
+  becomes,
+  ceases,
+  pickedUp,
+  refused,
+  requested,
+  shotFired,
+  transacted,
+} from "./data_script/player_events";
 export type {
   PlayerEventDescriptor,
   PlayerEventDiscreteWord,
@@ -51,6 +61,7 @@ export type {
   PlayerEventOptions,
   PlayerEventReaction,
 } from "./data_script/player_events";
+export { definePlayerRequest } from "./data_script/player_requests";
 export { entersLifeState } from "./data_script/npc_events";
 export type { NpcEventDescriptor, NpcEventReaction, NpcEventSource } from "./data_script/npc_events";
 export { defineTriggerEvent, defineTriggerPool } from "./data_script/trigger_events";

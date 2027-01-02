@@ -107,11 +107,13 @@ pub(crate) fn apply_host_join_loadout(
 }
 
 /// Answer each final-character request in this poll: harvest the asking
-/// seat's live pawn, then send its per-owner values and that loadout.
+/// seat's live pawn, then send its per-owner values and that loadout. Whatever
+/// else its player has asked for goes unanswered.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn answer_final_character_requests(
     script_ctx: &postretro_entities::ScriptCtx,
     server: &mut postretro_net::transport::NetServer,
+    command_queues: &mut netcode::HostCommandQueues,
     join_seeds: &netcode::HostJoinSeeds,
     seats: &mut netcode::SeatTable,
     registry: &postretro_entities::EntityRegistry,
@@ -125,12 +127,15 @@ pub(crate) fn answer_final_character_requests(
     let life_state_names = script_ctx.data_registry.borrow().life_state_names.clone();
     netcode::answer_final_character_requests(
         server,
+        command_queues,
         join_seeds,
         seats,
         registry,
         &life_state_names,
         requests,
         |seat| {
+            let player = postretro_entities::PlayerKey::Seat(seat);
+            script_ctx.asks.borrow_mut().forget(player);
             let (slots, warnings) = crate::scripting::state_persistence::final_character_for_seat(
                 &script_ctx.slot_table.borrow(),
                 identity,

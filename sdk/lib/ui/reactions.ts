@@ -6,6 +6,7 @@
 
 import type { RuntimeValue } from "postretro";
 import type { BoolRef, CrossingParams, EmitterTarget, Reaction } from "../data_script";
+import type { AskHandle } from "../util/ask_handles";
 import { loweredValue } from "../util/expression_refs";
 
 import type { ComputedRef, Ref } from "./widgets";
@@ -332,7 +333,8 @@ export function screenShake<O extends PresentationOptions = {}>(
  * reaction (a body on its own or a step in a sequence or array body), no
  * engine side effect. `tree` names the UI tree to show; the
  * optional `onCommit` (omitted when undefined) names a reaction fired when the
- * dialog commits, on the machine the dialog opened on. An unknown tree name
+ * dialog commits, on the machine the dialog opened on, or is the transaction or
+ * player request the commit asks the host for. An unknown tree name
  * warns and no-ops at dispatch time.
  *
  * In a trigger or player event it opens for the players who set it off; the
@@ -341,10 +343,10 @@ export function screenShake<O extends PresentationOptions = {}>(
  */
 export function showDialog<O extends PresentationOptions = {}>(
   tree: string,
-  onCommit?: string,
+  onCommit?: string | AskHandle,
   options?: O,
 ): PresentationBody<O> {
-  const args: { tree: string; onCommit?: string } = { tree };
+  const args: { tree: string; onCommit?: string | AskHandle } = { tree };
   if (onCommit !== undefined) args.onCommit = onCommit;
   presentationAudience(args, options);
   return { primitive: "showDialog", args };
@@ -440,8 +442,9 @@ export function accessibilityAction(field: string, op: string): string {
  * a sequence or array body). The keyboard is a capturing modal that edits the
  * `ui.textEntry` slot; bind a `text` widget to `ui.textEntry` to show the live
  * entry. The optional `onCommit` names a reaction fired when the player commits
- * (the on-screen `done` key or the hardware Enter key); `nav.cancel`
- * (Escape / B) closes without firing it.
+ * (the on-screen `done` key or the hardware Enter key), or is the transaction
+ * or player request the commit asks the host for; `nav.cancel` (Escape / B)
+ * closes without either.
  *
  * This is the canonical opener for the gamepad-accessible text-entry pattern: the
  * same `ui.textEntry` slot also receives the hardware-keyboard path's edits, so a
@@ -456,7 +459,7 @@ export function accessibilityAction(field: string, op: string): string {
  * `onCommit` then sees the target as entered.
  */
 export function openTextEntry(
-  onCommit?: string,
+  onCommit?: string | AskHandle,
   target?: Ref<string>,
 ): import("../data_script").SystemReactionStep {
   const step = showDialog(KEYBOARD_TREE, onCommit);

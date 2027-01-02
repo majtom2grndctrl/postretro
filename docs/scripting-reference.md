@@ -58,7 +58,7 @@ the manifest lacks any required field.
 - TypeScript: standard ES module `import` of relative paths. The script compiler bundles all relative imports into `start-script.js` at build time. Bare-specifier imports of `"postretro"`, `"postretro/ui"`, `"postretro/audio"`, `"postretro/combat"` and `"postretro/sky"` symbols are stripped (the symbols arrive as runtime globals).
 - Luau: `require("./path")` resolves relative to the mod root. `require("./actors/player")` reads `content/<mod>/actors/player.luau` (the `.luau` extension is appended automatically). `require("postretro")`, `require("postretro/ui")`, `require("postretro/audio")`, `require("postretro/combat")` and `require("postretro/sky")` return engine-owned SDK module tables before file lookup. `..` traversal and absolute paths are rejected. Module caching, init-file conventions, and upward search are not implemented.
 
-**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus`, `defineSky`, `defineSkyControl` and `defineSkyLayer` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance` and `defineStatus` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer`, `defineAttackToken`, `defineSky` and `defineSkyControl` take the binding when called with no arguments or with an object literal, `defineSkyLayer` when called with its function alone, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
+**Names from `const` bindings.** In TypeScript, `defineStore`, `definePresentationTemplate`, `defineImpactEvent`, `defineDamageType`, `defineDefenseLayer`, `defineAttackToken`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus`, `defineTransaction`, `definePlayerRequest`, `defineSky`, `defineSkyControl` and `defineSkyLayer` take their name from the binding they initialize: `export const progression = defineStore({ ... })` names the store `progression`. Prefer this form, so the name a map or another script uses is the identifier you import. It needs the call to be the whole initializer of a top-level `const`, `let` or `var`, exported or not. For `defineDamageType`, `defineAttack`, `defineAttackMode`, `defineStance`, `defineStatus` and `defineTransaction` the first argument must also be an object literal (exactly one object-literal argument; `const held = { ... }; export const wet = defineStatus(held)` stays unnamed and throws); `defineDefenseLayer`, `defineAttackToken`, `defineSky` and `defineSkyControl` take the binding when called with no arguments or with an object literal, `defineSkyLayer` when called with its function alone, `definePlayerRequest` with no arguments, so a variable passed as the options takes no name from the binding. `defineStore`, `definePresentationTemplate` and `defineImpactEvent` need only the call shape. Otherwise pass the name as the first argument. Inside an array, a function, a destructuring pattern or a re-export, pass the name as the first argument. Luau always passes it.
 
 **Lifecycle.** Entity types returned from `ModManifest.entities` survive level
 loads — they live in the engine-global type registry. Reactions are not
@@ -6922,8 +6922,9 @@ local vend = Postretro.defineReaction(function(on) return on.activators:transact
 - **A dead player buys nothing,** nor does one whose life state has `touch: false`.
 - **Sell at one place** with `when: read(getGameState().occupancy.tag("shop").inside)`,
   over the triggers tagged `shop` (see [Occupancy by tag](#occupancy-by-tag)).
-- **Not from a menu button yet.** A button that runs `transact` is refused like any
-  other that [changes the game](#what-a-button-may-run).
+- **From a menu,** give a button the transaction itself: `onPress: buySlugs`
+  (see [Asking the host](#asking-the-host)). A button whose reaction runs `transact`
+  is refused like any other that [changes the game](#what-a-button-may-run).
 
 Hear a sale with `transacted` and a refusal with `refused`
 (see [Per-player events](#per-player-events)). A reaction to either may sell
@@ -7893,7 +7894,7 @@ omitted from the emitted `args` entirely when not supplied — they are never se
 | `flashScreen(color, durationMs, { audience? }?)` | `{ primitive: "flashScreen", args: { color, durationMs, audience? } }` | Writes the engine-owned `screen.flash` RGBA slot, which decays back to transparent. `color` is `[r, g, b, a]` (0–1); `durationMs` is the decay time. |
 | `vignette(strength, durationMs, color?, { audience? }?)` | `{ primitive: "vignette", args: { color?, strength, durationMs, audience? } }` | Writes the engine-owned `screen.vignette` slot, which rises to peak then decays back to rest. `strength` is the peak edge-darken amount; `durationMs` is the total rise-plus-decay time. Optional `color` is an `[r, g, b]` linear-RGB tint (omitted → black, a pure strength-only edge-darken). |
 | `screenShake(amplitude, durationMs, frequency?, { audience? }?)` | `{ primitive: "screenShake", args: { amplitude, durationMs, frequency?, audience? } }` | Writes the engine-owned `screen.shake` offset slot, a decaying oscillation that fades to rest. `amplitude` is the peak displacement in logical-reference px; `durationMs` is the total decay time. Optional `frequency` is the oscillation rate in Hz (omitted → the engine applies its default frequency). |
-| `showDialog(tree, onCommit?, { audience? }?)` | `{ primitive: "showDialog", args: { tree, onCommit?, audience? } }` | Opens the dialog UI `tree` for its audience; optional `onCommit` names a reaction fired on commit, on the machine the dialog opened on. See [Opening a menu for a player](#opening-a-menu-for-a-player). |
+| `showDialog(tree, onCommit?, { audience? }?)` | `{ primitive: "showDialog", args: { tree, onCommit?, audience? } }` | Opens the dialog UI `tree` for its audience; optional `onCommit` names a reaction fired on commit, on the machine the dialog opened on, or is a transaction or player request to ask for. See [Opening a menu for a player](#opening-a-menu-for-a-player). |
 | `openTextEntry(onCommit?)` | `{ primitive: "showDialog", args: { tree: "keyboard", onCommit? } }` | Opens the engine-shipped on-screen keyboard (a capturing modal editing `ui.textEntry`). A `showDialog` wrapper targeting the `keyboard` tree. See the text-entry walkthrough below. |
 | `openMenu(tree, { audience? }?)` | `{ primitive: "openMenu", args: { tree, audience? } }` | `showDialog` without the `onCommit` hook. |
 | `closeDialog()` | `{ primitive: "closeDialog", args: {} }` | Pops the top UI tree off the modal stack. |
@@ -8134,7 +8135,9 @@ warn and no-op. The host owns this shared state; a connected client evaluates
 the reaction locally but makes no overlay write and sends no client-to-host
 reaction uplink.
 
-Button `onPress` values have two paths. Ordinary strings are named reactions.
+A button's `onPress` takes a reaction, a transaction or a player request. The last
+two are [asked of the host](#asking-the-host). Strings have two paths. Ordinary
+strings are named reactions.
 Reserved `ui.*` strings are engine actions intercepted before named-reaction
 dispatch. Use `CLOSE_DIALOG_ACTION` for the reserved `"ui.closeDialog"` value,
 `EXIT_TO_DESKTOP_ACTION` for `"ui.exitToDesktop"`, `QUIT_TO_MENU_ACTION` for
@@ -8153,6 +8156,7 @@ the dialog. From either, a reaction may:
 - open and close menus, and edit text
 - write a slot with no `network`
 - start or leave a level or session, and save or load
+- ask the host for a transaction or a player request with `fire(handle)`
 
 It may not grant, damage, move a door, change factions or friendly fire, move a
 sky control, set the Ghost bus, or write a per-player slot. The engine follows
@@ -8170,6 +8174,69 @@ since a level's reactions can share a name with yours.
 slider or text field can set one at the frontend, where it works as a game option.
 In a level, or on a machine that has joined a host, the write is refused with an
 error naming the widget and the slot, and the slot keeps its value.
+
+### Asking the host
+
+To change the game, a button asks for it. Give `onPress` a transaction, which the
+host sells to the player who pressed, or a player request, which your own player
+event answers:
+
+```typescript
+import { defineMod, definePlayerRequest, defineReaction, defineStore, players, read, requested } from "postretro";
+import type { PlayerEventParams } from "postretro";
+import { Button, Tree } from "postretro/ui";
+
+const gear = defineStore("gear", {
+  lamp: { type: "number", default: 0, range: [0, 1], perOwner: true, network: "ownerPrivate" },
+});
+export const useLamp = definePlayerRequest();
+
+const lampOn = defineReaction((on: PlayerEventParams) => on.player.addSlot(gear.lamp, 1));
+const lampOff = defineReaction((on: PlayerEventParams) => on.player.addSlot(gear.lamp, -1));
+
+export default defineMod({
+  name: "My Mod", id: "my-mod", version: "1.0.0",
+  stores: [gear],
+  playerRequests: [useLamp],
+  reactions: [lampOn, lampOff],
+  playerEvents: [
+    players().on(requested(useLamp, { when: read(gear.lamp).lt(1) }), [lampOn]),
+    players().on(requested(useLamp, { when: read(gear.lamp).ge(1) }), [lampOff]),
+  ],
+  uiTrees: [{
+    name: "gear",
+    tree: Tree(
+      { anchor: "center", offset: [0, 0], captureMode: "capture", initialFocus: "lamp" },
+      Button({ id: "lamp", label: "Lamp", onPress: useLamp }),
+    ),
+  }],
+});
+```
+
+```lua
+local useLamp = Postretro.definePlayerRequest("useLamp")
+local lampOn = Postretro.defineReaction(function(on) return on.player:addSlot(gear.lamp, 1) end)
+local heard = Postretro.players():on(
+  Postretro.requested(useLamp, { when = Postretro.read(gear.lamp):lt(1) }), { lampOn })
+local button = Ui.Button({ id = "lamp", label = "Lamp", onPress = useLamp })
+```
+
+- **Register it.** List requests in `defineMod({ playerRequests })`, at most 256.
+  A button or event that names one you left out stops the load.
+- **A dialog asks too.** `showDialog(tree, request)` and `openTextEntry(request)`
+  ask when the player commits.
+- **Do something beside asking** by giving the button a reaction with
+  `fire(useLamp)` in it. That `fire` works only in what a button or text entry
+  runs. From a trigger, a player event, a crossing or `levelLoad` it is refused when
+  your mod loads, and a level script's logs an error and does nothing.
+- **`when` decides who is answered.** It reads the player who asked, like a
+  player event's condition. All of a request's conditions are read before any of
+  its reactions runs, so the two above switch the lamp once per press.
+- **Dead and downed players can ask,** so a death screen can offer a respawn. Add
+  a `when` where that is not wanted.
+- **In co-op** a guest's press reaches the host and is never lost, though it takes
+  effect after a round trip. A guest can ask only for what some button or dialog
+  of yours names. Nothing is asked in a level behind the frontend menu.
 
 ### Game-flow reactions
 
@@ -9127,7 +9194,7 @@ export function setupLevel() {
   it plays immediately with no round trip to the host. Use a player event for
   outcomes the host decides, such as a level-up or a penalty.
 
-Some player events happen at a moment and take no condition. `on.player` is the
+Some player events happen at a moment. Only `requested` takes a condition. `on.player` is the
 player the event names:
 
 | Source | Fires |
@@ -9136,6 +9203,7 @@ player the event names:
 | `shotFired(weapon?)` | Once per shot, however many pellets it throws, and once per melee swing, whether or not it hits. A dry fire is no shot. Pass a weapon's `defineEntity` value to hear that one alone. |
 | `transacted(transaction?)` | For a player who bought something, after everyone's counts moved. Pass a transaction to hear that one alone. Without one it also hears an item bought off its point, which fires `pickedUp` as well. |
 | `refused(what?)` | For a player who tried to buy and was sold nothing: short of the price, no use for it, dead, or another player got it first. Pass a transaction, or the `defineEntity` value of an item for sale, to hear that alone. A free item left lying is no refusal. |
+| `requested(request, { when? })` | For a player whose button or dialog asked for a [player request](#asking-the-host), if `when` holds for them. |
 | `assistReceived()`, `assistGiven()` | When an assist completes (see [Assisting a teammate](#assisting-a-teammate)). |
 
 ```typescript
@@ -9150,8 +9218,9 @@ export const itemSounds = [players().on(pickedUp(medkit), [thanks])];
 ```
 
 Within one game tick these run first, in the order assists, takes, shots, sales and
-refusals, so a `becomes` condition on that tick already reads what they changed. A
-sale made by a `becomes` or `ceases` reaction is heard right after those.
+refusals, then what buttons asked for, so a `becomes` condition on that tick already
+reads what they changed. A sale made by a `becomes` or `ceases` reaction is heard right
+after those.
 
 ### The readonly `player.health` slot
 
@@ -10264,6 +10333,7 @@ text some `padding`, or its last letter can be cut off.
 - **`button`** — `{ kind: "button", id, label, onPress, disabled?, focusNeighbors? }`.
   Focusable. Activation (a focus-engine confirm **or** a pointer click) resolves
   `onPress` the same way. Ordinary names fire through the named-reaction registry.
+  A transaction or a player request is [asked of the host](#asking-the-host).
   Reserved `ui.*` actions, such as `CLOSE_DIALOG_ACTION`, are handled by the
   engine before named-reaction dispatch. `id` is required (activation resolves
   the focused node id back to `onPress`). While `disabled` is true, no device

@@ -258,7 +258,7 @@ pub fn button_widget_from_lua(table: &Table) -> Result<ButtonWidget, DescriptorE
         id: get_required_string_lua(table, "id")?,
         label,
         labelled_by,
-        on_press: get_required_string_lua(table, "onPress")?,
+        on_press: press_target_from_lua(table, "onPress")?,
         focus_neighbors: focus_neighbors_from_lua(table)?,
         repeat_on_hold: repeat_policy_opt_from_lua(table, "repeatOnHold")?,
         selected: predicate_opt_from_lua(table, "selected")?,

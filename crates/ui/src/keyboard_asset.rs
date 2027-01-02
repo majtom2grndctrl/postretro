@@ -97,7 +97,7 @@ mod tests {
                 _ => None,
             })
             .expect("keyboard has a done key");
-        assert_eq!(done.on_press, COMMIT_TEXT_ENTRY_SENTINEL);
+        assert_eq!(done.on_press.reaction(), Some(COMMIT_TEXT_ENTRY_SENTINEL));
     }
 
     #[test]
@@ -157,7 +157,7 @@ mod tests {
                 })
                 .unwrap_or_else(|| panic!("keyboard has `{id}`"));
             assert_eq!(key.label.as_deref(), Some(label));
-            assert_eq!(key.on_press, on_press);
+            assert_eq!(key.on_press.reaction(), Some(on_press));
         }
     }
 

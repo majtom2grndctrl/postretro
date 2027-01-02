@@ -86,6 +86,9 @@ pub(crate) fn mod_compatibility_digest(
 ///
 /// Named skip: `registry.transactions` (`defineMod({ transactions })`). The
 /// host alone settles a sale, by its own list.
+///
+/// Named skip: `registry.player_requests` (`defineMod({ playerRequests })`). A
+/// guest asks by name, and the host drops a name it does not know.
 pub(crate) fn mod_compatibility_digest_from_registry(registry: &DataRegistry) -> [u8; 32] {
     mod_compatibility_digest(
         &registry.factions,
@@ -495,6 +498,7 @@ pub(crate) mod tests {
             attack_budgets: Default::default(),
             resources: Default::default(),
             transactions: Default::default(),
+            player_requests: Default::default(),
         }
     }
 

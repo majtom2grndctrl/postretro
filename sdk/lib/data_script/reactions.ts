@@ -26,6 +26,7 @@ import {
   TRIGGER_TARGET,
   TELEPORTER_TARGET,
 } from "./commands";
+import { askHandle, type AskHandle } from "../util/ask_handles";
 
 type ReactionTracer<S> = (params: S) => ReactionBody<S>;
 
@@ -70,8 +71,17 @@ export function wait(durationMs: number, opts?: { interruptible?: boolean }): Se
  * parameter `Reaction<{}>` rather than `Reaction<S>` makes firing a scoped
  * reaction a compile-time error: a `fire` step dispatches on the app drain
  * with no fire-time dispatch context.
+ *
+ * Given a transaction or a player request it asks the host for it, for the
+ * player who pressed, and the body goes on without waiting for the answer. Only
+ * what a button or a text entry runs may ask: a trigger or player event knows
+ * its player already and can act.
  */
-export function fire(reaction: Reaction<{}> | string): SequenceStep[] {
+export function fire(
+  reaction: Reaction<{}> | AskHandle | string,
+): SequenceStep[] {
+  const ask = askHandle(reaction);
+  if (ask !== undefined) return [{ id: "@fire", primitive: "fire", args: { ask } } as SequenceStep];
   const event = typeof reaction === "string" ? reaction : reaction.name;
   return [{ id: "@fire", primitive: "fire", args: { event } } as SequenceStep];
 }

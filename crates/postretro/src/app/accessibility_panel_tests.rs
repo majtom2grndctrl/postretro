@@ -411,14 +411,15 @@ fn a_mod_offering_no_accessibility_warns_once_per_state() {
     let postretro_ui::descriptor::Widget::VStack(root) = &mut options.root else {
         panic!("vstack root");
     };
-    root.children.push(postretro_ui::descriptor::Widget::Button(
-        serde_json::from_value(serde_json::json!({
-            "id": "monoAudio",
-            "label": "MONO AUDIO",
-            "onPress": "ui.accessibility.cycle.monoAudio"
-        }))
-        .unwrap(),
-    ));
+    root.children
+        .push(postretro_ui::descriptor::Widget::Button(Box::new(
+            serde_json::from_value(serde_json::json!({
+                "id": "monoAudio",
+                "label": "MONO AUDIO",
+                "onPress": "ui.accessibility.cycle.monoAudio"
+            }))
+            .unwrap(),
+        )));
     stack
         .registry_mut()
         .register("modOptions", options, ScopeTier::Mod, false);

@@ -335,10 +335,10 @@ fn spawn(registry: &mut EntityRegistry, state: PawnState) -> EntityId {
             max_slots,
             ..Inventory::default()
         };
-        for slot in 0..count {
+        for slot in &mut inventory.wieldables[..count] {
             let weapon_id = registry.spawn(Transform::default());
             registry.set_component(weapon_id, ammo_weapon(8)).unwrap();
-            inventory.wieldables[slot] = Some(weapon_id);
+            *slot = Some(weapon_id);
         }
         registry.set_component(pawn, inventory).unwrap();
     } else if let Some(weapon) = state.weapon {

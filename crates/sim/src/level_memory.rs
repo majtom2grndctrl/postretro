@@ -187,13 +187,13 @@ fn rule_of(item: &str, data: &DataRegistry) -> DroppedRule {
     data.dropped_wieldables.rule.with(over)
 }
 
-/// What a record leaves of the item on its place.
+/// Who a record says the item on its place is gone for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Gone {
-    ForNobody,
+    Nobody,
     /// It stands there for everyone else.
-    ForItsTakers,
-    ForEveryone,
+    ItsTakers,
+    Everyone,
 }
 
 /// The emptied places of a loading level, each for the one place of the map that
@@ -248,7 +248,7 @@ impl EmptiedPlaces {
         position: Vec3,
     ) -> Gone {
         let Some(record) = self.claim(&point.item_name, position) else {
-            return Gone::ForNobody;
+            return Gone::Nobody;
         };
         let take = |taker| ItemTake {
             taker,
@@ -258,10 +258,10 @@ impl EmptiedPlaces {
             // A point that handed out one item until the map or the mod changed
             // keeps nobody in particular from theirs.
             point.takes = record.takers.iter().map(|&by| take(taker(by))).collect();
-            Gone::ForItsTakers
+            Gone::ItsTakers
         } else {
             point.takes = vec![take(owner_taker(self.owner))];
-            Gone::ForEveryone
+            Gone::Everyone
         }
     }
 

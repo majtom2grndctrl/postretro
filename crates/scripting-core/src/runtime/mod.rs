@@ -55,7 +55,7 @@ mod assist_validation_tests;
 #[path = "charge_clips_load_tests.rs"]
 mod charge_clips_load_tests;
 #[cfg(all(test, debug_assertions))]
-#[path = "gives_surface_tests.rs"]
+#[path = "dropped_weapons_surface_tests.rs"]
 mod dropped_weapons_surface_tests;
 #[cfg(all(test, debug_assertions))]
 #[path = "gives_surface_tests.rs"]

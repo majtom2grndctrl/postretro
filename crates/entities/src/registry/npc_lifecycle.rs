@@ -356,20 +356,16 @@ impl EntityRegistry {
     }
 
     fn would_refuse_stateless_revive(&self, id: EntityId, value: f32) -> bool {
-        if self.npc_life_state_id(id).is_some()
-            || !self.is_npc(id)
-            || value.is_nan()
-            || !self
+        self.npc_life_state_id(id).is_none()
+            && self.is_npc(id)
+            && !value.is_nan()
+            && self
                 .get_component::<HealthComponent>(id)
                 .is_ok_and(|health| {
                     is_depleted(health)
                         && health.death_handled
                         && value.clamp(0.0, health.max) > 0.0
                 })
-        {
-            return false;
-        }
-        true
     }
 
     pub fn refuses_stateless_revive(&mut self, id: EntityId, value: f32) -> bool {

@@ -287,7 +287,7 @@ pub(super) const COMMIT_STAGES: &[CommitStage] = &[
         "archetype_sweep",
         None,
         FrameThenStepper,
-        |handles, state| archetypes::sweep_archetypes(handles, state),
+        archetypes::sweep_archetypes,
     ),
     world("boot_pawn", None, Frame, |handles, state| {
         archetypes::spawn_boot_pawn(handles, state);

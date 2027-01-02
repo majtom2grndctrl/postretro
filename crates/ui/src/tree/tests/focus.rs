@@ -541,7 +541,7 @@ fn predicate_button(id: &str, bind: Predicate) -> Widget {
             },
         ],
     };
-    Widget::Button(ButtonWidget {
+    Widget::Button(Box::new(ButtonWidget {
         id: id.into(),
         label: Some(id.into()),
         labelled_by: None,
@@ -557,7 +557,7 @@ fn predicate_button(id: &str, bind: Predicate) -> Widget {
         role: None,
         value_text: Vec::new(),
         text_shadow: None,
-    })
+    }))
 }
 
 #[test]
@@ -682,7 +682,7 @@ fn a11y_button(
     checked: Option<Predicate>,
     disabled: bool,
 ) -> Widget {
-    Widget::Button(ButtonWidget {
+    Widget::Button(Box::new(ButtonWidget {
         id: id.into(),
         label: Some(id.into()),
         labelled_by: None,
@@ -698,7 +698,7 @@ fn a11y_button(
         role: None,
         value_text: Vec::new(),
         text_shadow: None,
-    })
+    }))
 }
 
 #[test]

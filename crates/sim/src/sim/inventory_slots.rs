@@ -76,7 +76,7 @@ impl InventorySlotParameters {
 /// at most once per pawn when outside the valid range or non-finite.
 pub fn clamp_inventory_slots(raw: f32, pawn: EntityId, warned: &mut bool) -> u8 {
     let floored = raw.floor();
-    let clamped = if !floored.is_finite() {
+    if !floored.is_finite() {
         if !*warned {
             log::warn!(
                 "[Inventory] pawn {pawn}: `inventory.slots` evaluated to non-finite value {raw}; clamping to 1"
@@ -102,8 +102,7 @@ pub fn clamp_inventory_slots(raw: f32, pawn: EntityId, warned: &mut bool) -> u8 
         WIELDABLE_SLOT_CAPACITY as u8
     } else {
         floored as u8
-    };
-    clamped
+    }
 }
 
 impl InventorySlotSource for InventorySlotParameters {

@@ -76,7 +76,7 @@ pub(super) fn read_lot(world: &SettlementWorld<'_>, offer: &Offer<'_>) -> Vec<(E
                 offer
                     .credited()
                     .iter()
-                    .filter_map(move |&player| Some((player, index, entry)))
+                    .map(move |&player| (player, index, entry))
             })
             .filter_map(|(player, index, entry)| {
                 Some((player, read_entry(world, offer, player, index, entry)?))

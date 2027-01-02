@@ -78,7 +78,7 @@ pub fn widget_from_js<'js>(ctx: &Ctx<'js>, value: JsValue<'js>) -> Result<Widget
         "grid" => Widget::Grid(grid_widget_from_js(ctx, &obj)?),
         "spacer" => Widget::Spacer(spacer_widget_from_js(&obj)?),
         "glyph" => Widget::Glyph(glyph_widget_from_js(&obj)?),
-        "button" => Widget::Button(button_widget_from_js(ctx, &obj)?),
+        "button" => Widget::Button(Box::new(button_widget_from_js(ctx, &obj)?)),
         "slider" => Widget::Slider(slider_widget_from_js(ctx, &obj)?),
         "bar" => Widget::Bar(bar_widget_from_js(ctx, &obj)?),
         "ring" => Widget::Ring(ring_widget_from_js(ctx, &obj)?),

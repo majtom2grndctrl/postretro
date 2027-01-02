@@ -117,7 +117,7 @@ impl ItemSpawnResolution {
             let at = registry.get_component::<Transform>(id);
             let gone = at.is_ok_and(|at| {
                 let gone = self.emptied.take_from(&mut point, descriptor, at.position);
-                gone == Gone::ForEveryone
+                gone == Gone::Everyone
             });
             let stands = !point.start_empty && !gone;
             if materialize_initial && stands && spawn_context.runtime_spawn_authority() {

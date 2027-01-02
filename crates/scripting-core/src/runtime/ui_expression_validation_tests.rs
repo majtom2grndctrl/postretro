@@ -119,7 +119,7 @@ fn shop_roots() -> [(&'static str, ModRoot); 2] {
     ]
 }
 
-fn expression<'a>(tree: &'a RegisteredUiTree, child: usize) -> &'a UiExpression {
+fn expression(tree: &RegisteredUiTree, child: usize) -> &UiExpression {
     match &tree.tree.root.children()[child] {
         Widget::Button(button) => match &button.disabled {
             Disabled::When(expression) => expression,

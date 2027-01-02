@@ -46,7 +46,7 @@ pub enum Widget {
     // M13 Goal F, Task 4 — the first interactive widgets. `button`/`slider` are
     // focusable (their focusable marker is plugged into `tree::focus_meta` /
     // `tree::widget_interaction`); `bar` is a passive bound display widget.
-    Button(ButtonWidget),
+    Button(Box<ButtonWidget>),
     Slider(SliderWidget),
     Bar(BarWidget),
     /// Passive anti-aliased annulus or clockwise arc. Its fixed `diameter`

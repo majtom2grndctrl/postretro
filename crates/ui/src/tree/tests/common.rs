@@ -315,7 +315,7 @@ pub fn text(content: &str, font_size: f32) -> Widget {
 
 /// An interactive button whose accessible label is its id.
 pub fn button(id: &str, on_press: &str) -> Widget {
-    Widget::Button(ButtonWidget {
+    Widget::Button(Box::new(ButtonWidget {
         id: id.into(),
         label: Some(id.into()),
         labelled_by: None,
@@ -331,5 +331,5 @@ pub fn button(id: &str, on_press: &str) -> Widget {
         role: None,
         value_text: Vec::new(),
         text_shadow: None,
-    })
+    }))
 }

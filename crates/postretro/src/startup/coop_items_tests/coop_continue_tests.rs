@@ -121,13 +121,6 @@ impl Coop {
         coop.until("the host plays on", |coop| coop.plays(HOST));
         coop
     }
-
-    fn stand_aside(&mut self) {
-        for who in 0..=self.friends.len() {
-            self.stand(who, ASIDE[who]);
-        }
-        self.frames(ROUND_TRIP);
-    }
 }
 
 // The guest without a character had the seat the next such player is given: what

@@ -39,12 +39,15 @@ fn source() -> String {
     "named:test".into()
 }
 
+/// Makes one level, as often as it is loaded.
+type MakesLevel = Box<dyn Fn() -> LevelWorld>;
+
 /// What a game is made of, for it to start again after a crash.
 pub(super) struct Game {
     /// The mod's bundled start script.
     pub(super) source: String,
     /// Its catalog: a level's id, and the level.
-    pub(super) levels: Vec<(&'static str, Box<dyn Fn() -> LevelWorld>)>,
+    pub(super) levels: Vec<(&'static str, MakesLevel)>,
     /// The `persist: "run"` slots of its stores.
     pub(super) run_slots: &'static [&'static str],
 }

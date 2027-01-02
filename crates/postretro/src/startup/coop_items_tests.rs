@@ -239,11 +239,16 @@ impl Coop {
         for &character in characters {
             coop.join(character);
         }
-        for who in 0..=characters.len() {
-            coop.stand(who, ASIDE[who]);
-        }
-        coop.frames(ROUND_TRIP);
+        coop.stand_aside();
         coop
+    }
+
+    /// Everybody steps out of everybody's way.
+    fn stand_aside(&mut self) {
+        for (who, &aside) in ASIDE[..=self.friends.len()].iter().enumerate() {
+            self.stand(who, aside);
+        }
+        self.frames(ROUND_TRIP);
     }
 
     /// A friend joins as `character`, and plays. Their number.
@@ -361,10 +366,7 @@ impl Coop {
                     && coop.plays(who)
             })
         });
-        for who in 0..=self.friends.len() {
-            self.stand(who, ASIDE[who]);
-        }
-        self.frames(ROUND_TRIP);
+        self.stand_aside();
     }
 
     /// Every seat kept for somebody who left is given up.

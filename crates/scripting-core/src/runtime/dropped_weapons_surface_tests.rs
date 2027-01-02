@@ -9,7 +9,7 @@ use postretro_foundation::{
 };
 
 use super::gives_surface_tests::{WEAPON, bundled, luau, luau_weapon};
-use super::mod_root_test_fixtures::{reload, runtime};
+use super::mod_root_test_fixtures::{luau_table, player_movement, reload, runtime};
 
 const TS: &str = r#"
 import { defineEntity, defineMod, defineStore, read } from "postretro";
@@ -18,7 +18,7 @@ const skills = defineStore("skills", {
 });
 const hero = defineEntity({
   canonicalName: "hero",
-  components: { inventory: { whenFull: "trade", slots: read(skills.straps).plus(2) } },
+  components: { movement: MOVEMENT, inventory: { whenFull: "trade", slots: read(skills.straps).plus(2) } },
 });
 const gun = defineEntity({
   canonicalName: "gun",
@@ -36,7 +36,7 @@ local skills = defineStore("skills", {
 })
 local hero = defineEntity({
   canonicalName = "hero",
-  components = { inventory = { whenFull = "trade", slots = read(skills.straps):plus(2) } },
+  components = { movement = MOVEMENT, inventory = { whenFull = "trade", slots = read(skills.straps):plus(2) } },
 })
 local gun = defineEntity({
   canonicalName = "gun",
@@ -63,10 +63,13 @@ fn both_languages_author_the_rules_of_full_hands_and_dropped_weapons() {
         despawn_ms: Some(0.0),
         keep: None,
     };
-    for (language, root) in [
-        ("ts", bundled(&TS.replace("WEAPON", WEAPON))),
-        ("luau", luau(&LUAU.replace("WEAPON", &luau_weapon()))),
-    ] {
+    let ts = TS
+        .replace("WEAPON", WEAPON)
+        .replace("MOVEMENT", &player_movement().to_string());
+    let lua = LUAU
+        .replace("WEAPON", &luau_weapon())
+        .replace("MOVEMENT", &luau_table(&player_movement()));
+    for (language, root) in [("ts", bundled(&ts)), ("luau", luau(&lua))] {
         let ctx = ScriptCtx::new();
         let mut runtime = runtime(&ctx);
         runtime

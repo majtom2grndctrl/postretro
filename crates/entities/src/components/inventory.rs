@@ -179,10 +179,6 @@ impl Inventory {
         self.wieldables.iter().filter(|slot| slot.is_some()).count()
     }
 
-    /// Whether acquiring another weapon fits inside `max_slots`.
-    pub fn has_free_wieldable_slot(&self) -> bool {
-        self.occupied_wieldable_count() < usize::from(self.max_slots)
-    }
     /// Record an accepted switch from the slot in hand. A re-target supersedes
     /// the origin, target and raise together.
     pub fn begin_switch(&mut self, target: usize, raise_ms: u32) {

@@ -1,7 +1,7 @@
-// Inventory slot limits: expression growth/shrink/retention/floor/clamp
-// warning (AC 31), over-limit save restore blocking acquisition until below
-// `slots` (AC 8), loadout truncation warning (AC 34), and `player.weaponSlots`
-// local readings (AC 112 slice).
+// Inventory slot limits: an expression that grows, shrinks, floors and clamps with
+// one warning, a save over the limit, a loadout cut to `slots`, and what
+// `player.weaponSlots` reads.
+// See: context/lib/items.md §2
 
 use postretro_combat_model::CarriedState;
 use postretro_entities::EntityTypeDescriptor;
@@ -19,11 +19,11 @@ use postretro_scripting_core::player_slots::{PlayerSlot, player_slot_value};
 use postretro_test_log_capture::LogCapture;
 
 use super::defense_parameters::DefenseParameters;
-use super::inventory_slots::evaluate_inventory_slots;
-use crate::scripting::builtins::MapEntity;
+use super::inventory_slots::{evaluate_inventory_slots, free_slots_now};
 use crate::scripting::builtins::wieldable_inventory::{
-    acquire_wieldable, compose_wieldable_inventory, release_wieldable,
+    compose_wieldable_inventory, release_wieldable,
 };
+use crate::scripting::builtins::{MapEntity, acquire_wieldable_for_test};
 
 fn slot_record(default: f32) -> SlotRecord {
     SlotRecord::new(SlotSchema {
@@ -183,7 +183,7 @@ fn over_limit_save_restores_all_and_blocks_acquisition_until_below_slots() {
     let inv = reg.get_component::<Inventory>(pawn).unwrap();
     assert_eq!(inv.max_slots, 2);
     assert_eq!(inv.occupied_wieldable_count(), 3);
-    assert!(!inv.has_free_wieldable_slot());
+    assert_eq!(free_slots_now(&reg, pawn), 0);
     assert_eq!(
         player_slot_value(&reg, PlayerSlot::WeaponSlotsCurrent, pawn),
         Some(SlotValue::Number(3.0))
@@ -195,15 +195,15 @@ fn over_limit_save_restores_all_and_blocks_acquisition_until_below_slots() {
 
     // 3 carried >= 2 slots: acquiring w3 is blocked.
     let w3 = spawn_world_weapon(&mut reg, "w3");
-    assert_eq!(acquire_wieldable(&mut reg, pawn, w3), None);
+    assert_eq!(acquire_wieldable_for_test(&mut reg, pawn, w3), None);
 
     // Dropping one brings count to 2 (still equal to max_slots=2): still blocked.
     assert!(release_wieldable(&mut reg, pawn, 2).is_some());
-    assert_eq!(acquire_wieldable(&mut reg, pawn, w3), None);
+    assert_eq!(acquire_wieldable_for_test(&mut reg, pawn, w3), None);
 
     // Dropping a second brings count to 1 < 2: acquisition succeeds!
     assert!(release_wieldable(&mut reg, pawn, 1).is_some());
-    assert!(acquire_wieldable(&mut reg, pawn, w3).is_some());
+    assert!(acquire_wieldable_for_test(&mut reg, pawn, w3).is_some());
     assert_eq!(
         player_slot_value(&reg, PlayerSlot::WeaponSlotsCurrent, pawn),
         Some(SlotValue::Number(2.0))
@@ -258,9 +258,9 @@ fn expression_growth_shrink_retention_floor_rounding_and_clamp_warning() {
         let w0 = spawn_world_weapon(&mut reg, "w0");
         let w1 = spawn_world_weapon(&mut reg, "w1");
         let w2 = spawn_world_weapon(&mut reg, "w2");
-        assert!(acquire_wieldable(&mut reg, pawn, w0).is_some());
-        assert!(acquire_wieldable(&mut reg, pawn, w1).is_some());
-        assert_eq!(acquire_wieldable(&mut reg, pawn, w2), None);
+        assert!(acquire_wieldable_for_test(&mut reg, pawn, w0).is_some());
+        assert!(acquire_wieldable_for_test(&mut reg, pawn, w1).is_some());
+        assert_eq!(acquire_wieldable_for_test(&mut reg, pawn, w2), None);
 
         // Grow to 3.7 -> floors to 3, allowing w2.
         ctx.slot_table
@@ -274,7 +274,7 @@ fn expression_growth_shrink_retention_floor_rounding_and_clamp_warning() {
             player_slot_value(&reg, PlayerSlot::WeaponSlotsMax, pawn),
             Some(SlotValue::Number(3.0))
         );
-        assert!(acquire_wieldable(&mut reg, pawn, w2).is_some());
+        assert!(acquire_wieldable_for_test(&mut reg, pawn, w2).is_some());
 
         // Shrink to 0.0 -> clamps to 1 with ONE warning and drops none of the 3 carried weapons.
         ctx.slot_table

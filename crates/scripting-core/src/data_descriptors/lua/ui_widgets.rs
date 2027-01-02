@@ -71,7 +71,7 @@ pub fn widget_from_lua(value: LuaValue) -> Result<Widget, DescriptorError> {
         "grid" => Widget::Grid(grid_widget_from_lua(&table)?),
         "spacer" => Widget::Spacer(spacer_widget_from_lua(&table)?),
         "glyph" => Widget::Glyph(glyph_widget_from_lua(&table)?),
-        "button" => Widget::Button(button_widget_from_lua(&table)?),
+        "button" => Widget::Button(Box::new(button_widget_from_lua(&table)?)),
         "slider" => Widget::Slider(slider_widget_from_lua(&table)?),
         "bar" => Widget::Bar(bar_widget_from_lua(&table)?),
         "ring" => Widget::Ring(ring_widget_from_lua(&table)?),

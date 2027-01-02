@@ -198,6 +198,7 @@ pub(crate) fn tuning_control_if_changed(
 }
 
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn diff_live_for_test(
     last: &TuningPayload,
     registry: &EntityRegistry,

@@ -98,9 +98,7 @@ pub fn acquire_wieldable_for_test(
     pawn: EntityId,
     item: EntityId,
 ) -> Option<usize> {
-    let inventory =
-        registry.get_component::<postretro_entities::components::inventory::Inventory>(pawn);
-    if !inventory.is_ok_and(|inventory| inventory.has_free_wieldable_slot()) {
+    if crate::sim::inventory_slots::free_slots_now(registry, pawn) == 0 {
         return None;
     }
     wieldable_inventory::acquire_wieldable(registry, pawn, item)

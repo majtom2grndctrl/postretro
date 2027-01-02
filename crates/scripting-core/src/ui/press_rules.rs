@@ -167,11 +167,14 @@ impl fmt::Display for StepFault {
     }
 }
 
+/// What to call to learn who owns a slot; `None` for one that does not exist.
+type SlotOwnerLookup<'a> = Box<dyn Fn(&str) -> Option<SlotOwner> + 'a>;
+
 /// The reactions a press can reach, by name, with what it may do to a slot and
 /// what it may ask for.
 pub struct PressRules<'a> {
     bodies: BTreeMap<&'a str, Vec<&'a NamedReaction>>,
-    slot_owner: Box<dyn Fn(&str) -> Option<SlotOwner> + 'a>,
+    slot_owner: SlotOwnerLookup<'a>,
     asks: Option<AskVocabulary<'a>>,
 }
 

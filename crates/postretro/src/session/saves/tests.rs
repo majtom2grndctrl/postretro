@@ -9,7 +9,8 @@ use postretro_foundation::Seat;
 use postretro_net::wire::PlayerClaimId;
 use postretro_scripting_core::runtime::SavesManifest;
 use postretro_sim::scripting::save_files::{
-    SaveDir, Selection, SlotFile, read_document, read_selection, write_document, write_selection,
+    EmptiedPointRecord, LedgerDocument, MapRecord, SaveDir, Selection, SlotFile, TakerRecord,
+    read_document, read_selection, write_document, write_selection,
 };
 use postretro_sim::scripting::state_persistence::{
     encode_player_claim_id, load_persisted_state, overlay_persisted_faction_sentiment,
@@ -17,6 +18,8 @@ use postretro_sim::scripting::state_persistence::{
 };
 
 use super::test_fixtures::*;
+use super::writer::{RunWrite, SaveWrites, SlotKey, SlotWrite};
+use super::{SavePoint, SaveSlots};
 use crate::App;
 use crate::startup::lifecycle::tests::script_ctx;
 
@@ -308,4 +311,58 @@ fn saves_rows_match_declared_count() {
         Some(SlotValue::Number(-1.0))
     );
     assert_eq!(read("saves.run".into()), Some(SlotValue::Number(-1.0)));
+}
+
+// A save keeps the run it wrote in memory, seats and all, and Continue reads that:
+// wherever the run is when a seat goes, its player's take goes too.
+#[test]
+fn a_released_seat_is_forgotten_by_the_run_and_by_every_save_of_it() {
+    let taken_by = |seats: &[u16]| MapRecord {
+        catalog_id: "e1".into(),
+        emptied_points: vec![EmptiedPointRecord {
+            item: "medkit".into(),
+            takers: seats
+                .iter()
+                .map(|&seat| TakerRecord::Seat(Seat(seat)))
+                .collect(),
+            keep_taken: true,
+            ..EmptiedPointRecord::default()
+        }],
+        ..MapRecord::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let run = || LedgerDocument {
+        maps: vec![taken_by(&[1, 2])],
+        ..LedgerDocument::default()
+    };
+    let save = |index: usize| SaveWrites {
+        run: RunWrite::To(Box::new(SlotWrite {
+            slot: SlotKey::Run(index),
+            path: dir.path().join(format!("run-{index}.json")),
+            document: run(),
+        })),
+        character: None,
+        world: None,
+        left_out: false,
+        point: SavePoint::LevelStart,
+    };
+    let mut saves = SaveSlots {
+        runs: vec![
+            SlotFile::Occupied(Box::new(run())),
+            SlotFile::Empty,
+            SlotFile::Empty,
+        ],
+        ..SaveSlots::default()
+    };
+    saves.live_run = super::live_run::LiveRun::of(&run());
+    saves.write_aside(save(1));
+    saves.owed = Some(Box::new(save(2)));
+
+    saves.forget_seat(Seat(1));
+    saves.write_owed();
+    let left = [taken_by(&[2])];
+    assert_eq!(saves.live_run.maps, left);
+    for (index, slot) in saves.runs.iter().enumerate() {
+        assert_eq!(slot.document().unwrap().maps, left, "run {index}");
+    }
 }

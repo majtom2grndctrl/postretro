@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use super::loadout::LoadoutRecord;
-use super::maps::{MapRecord, MapsSection};
+use super::maps::{MapRecord, MapsSection, for_a_file};
 use super::{CURRENT_SAVE_VERSION, OLDEST_SUPPORTED_SAVE_VERSION, SaveFileError};
 use crate::scripting::state_persistence::{PersistedFriendlyFire, PersistedValue};
 
@@ -171,8 +171,9 @@ impl LedgerDocument {
         if !self.seats.is_empty() {
             sections.insert(SEATS.into(), raw(&self.seats)?);
         }
-        if !self.maps.is_empty() {
-            sections.insert(MAPS.into(), raw(&self.maps)?);
+        let maps = for_a_file(&self.maps);
+        if !maps.is_empty() {
+            sections.insert(MAPS.into(), raw(&maps)?);
         }
         Ok(serde_json::to_vec_pretty(&sections)?)
     }

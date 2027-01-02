@@ -3221,9 +3221,9 @@ touchable = { mode = "press", radius = 2, dropped = { despawnMs = 0 } },
   `restartLevel` and a return to the level do too. With `"never"` none does. Its
   `despawnMs` starts over each time. A weapon somebody picked up is not on the floor
   to be found. Under `visibleTo: "dropper"`, one dropped by a player without a
-  character is never remembered. When Continue happens in a later version of your
-  mod, a weapon the mod no longer has is gone, and so are the ones dropped longest
-  ago over a lower `max`. See
+  character is never saved. It waits only as long as their place in the session is
+  kept. When Continue happens in a later version of your mod, a weapon the mod no
+  longer has is gone, and so are the ones dropped longest ago over a lower `max`. See
   [What a save remembers of items](#what-a-save-remembers-of-items).
 - **A weapon keeps the rule it was dropped under** when a hot reload changes the
   rule. A changed `max` applies at once.

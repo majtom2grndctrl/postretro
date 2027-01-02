@@ -110,6 +110,14 @@ impl SaveFiles {
 }
 
 impl SaveWrites {
+    /// The run as it is to be saved.
+    pub(super) fn run_mut(&mut self) -> Option<&mut LedgerDocument> {
+        match &mut self.run {
+            RunWrite::To(write) => Some(&mut write.document),
+            RunWrite::None | RunWrite::Nowhere => None,
+        }
+    }
+
     fn files(&self) -> SaveFiles {
         let file = |write: &SlotWrite| {
             let bytes = write.document.to_vec()?;
@@ -130,6 +138,11 @@ impl SaveWrites {
 }
 
 impl SaveInFlight {
+    /// What the slots hold once the files are written. The thread has its own.
+    pub(super) fn writes_mut(&mut self) -> Option<&mut SaveWrites> {
+        self.writes.as_mut()
+    }
+
     fn is_finished(&self) -> bool {
         self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }

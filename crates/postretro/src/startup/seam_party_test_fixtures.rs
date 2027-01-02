@@ -212,19 +212,31 @@ impl Party {
     pub(super) fn hosted_by(app: App, levels: Levels) -> Self {
         let scheduler = &app.session.as_ref().unwrap().scripting.scheduler;
         scheduler.set_role(SchedulerRole::Host);
-        let mut party = Self {
-            relay: Relay::host_on(app),
-            guests: Vec::new(),
-            reads_ahead: true,
-            levels,
-            host_loads_for: 0,
-            exit: TestExit::default(),
-        };
+        let mut party = Self::around(Relay::host_on(app), levels);
         // As a host that starts does: seat 0 plays this machine's character.
         set_seat_zero_from_selection(party.app().session.as_mut().unwrap());
         install(&mut party.relay.app, SOURCE, levels(SOURCE));
         pace(party.app(), |_| STEPPER_CPU_CAP);
         party
+    }
+
+    /// `app`, which hosts from its frontend and has asked for a level of `levels`:
+    /// the next frames load it. Nobody has joined.
+    pub(super) fn hosted_from_the_menu(app: App, levels: Levels) -> Self {
+        let mut party = Self::around(Relay::adopt(app), levels);
+        pace(party.app(), |_| STEPPER_CPU_CAP);
+        party
+    }
+
+    fn around(relay: Relay, levels: Levels) -> Self {
+        Self {
+            relay,
+            guests: Vec::new(),
+            reads_ahead: true,
+            levels,
+            host_loads_for: 0,
+            exit: TestExit::default(),
+        }
     }
 
     /// `ids` join, and play.

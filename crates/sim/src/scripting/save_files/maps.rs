@@ -6,6 +6,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::scripting::state_persistence::{decode_player_claim_id, encode_player_claim_id};
+use postretro_foundation::Seat;
 use postretro_net::wire::PlayerClaimId;
 
 /// One map of the run.
@@ -45,12 +46,16 @@ pub struct EmptiedPointRecord {
     pub keep_taken: bool,
 }
 
-/// Who took an item or dropped a weapon, by what a later session knows them by.
+/// Who took an item or dropped a weapon, by what the next level knows them by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum TakerRecord {
     /// A character's id, as 32 hex characters.
     Character(#[serde(serialize_with = "write_id", deserialize_with = "read_id")] [u8; 16]),
+    /// A player with no character of their own, for as long as their seat is
+    /// kept. No file names one: a later session gives the seat to somebody else.
+    #[serde(skip)]
+    Seat(Seat),
 }
 
 /// A weapon that lies where a player dropped it.
@@ -74,6 +79,35 @@ impl MapRecord {
     pub fn is_empty(&self) -> bool {
         self.emptied_points.is_empty() && self.dropped_weapons.is_empty()
     }
+
+    fn forget(&mut self, gone: impl Fn(TakerRecord) -> bool) {
+        self.emptied_points.retain_mut(|point| {
+            let handed_to_each = !point.takers.is_empty();
+            point.takers.retain(|&taker| !gone(taker));
+            // With nobody left in it, it would say the item is gone for everyone.
+            !handed_to_each || !point.takers.is_empty()
+        });
+        self.dropped_weapons
+            .retain(|weapon| !weapon.dropper.is_some_and(&gone));
+    }
+}
+
+/// Forget in `maps` who took or dropped something by `seat` alone.
+pub fn forget_seat(maps: &mut Vec<MapRecord>, seat: Seat) {
+    for map in &mut *maps {
+        map.forget(|taker| taker == TakerRecord::Seat(seat));
+    }
+    maps.retain(|map| !map.is_empty());
+}
+
+/// What a file holds of `maps`: all but what is known by a seat.
+pub(super) fn for_a_file(maps: &[MapRecord]) -> Vec<MapRecord> {
+    let mut maps = maps.to_vec();
+    for map in &mut maps {
+        map.forget(|taker| matches!(taker, TakerRecord::Seat(_)));
+    }
+    maps.retain(|map| !map.is_empty());
+    maps
 }
 
 /// The `maps` section as a file holds it.

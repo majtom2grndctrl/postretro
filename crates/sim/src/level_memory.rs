@@ -75,8 +75,8 @@ fn emptied_point(
     }
     let mut takers = Vec::new();
     if hands_to_each(point, Some(descriptor), data.item_spawns) {
-        takers.extend(point.takes.iter().filter_map(|take| character(take.taker)));
-        // Nobody a later session could tell from the rest.
+        takers.extend(point.takes.iter().filter_map(|take| remembered(take.taker)));
+        // Nobody the next level could tell from the rest.
         if takers.is_empty() {
             return None;
         }
@@ -122,8 +122,8 @@ fn dropped_weapon(
     }
     let dropper = match rule.visible_to {
         DroppedVisibility::Everyone => None,
-        // Without a character nobody could ever see it again.
-        DroppedVisibility::Dropper => Some(character(dropper)?),
+        // Without a seat either, nobody could ever see it again.
+        DroppedVisibility::Dropper => Some(remembered(dropper)?),
     };
     let weapon = registry.get_component::<WeaponComponent>(item).ok()?;
     let transform = registry.get_component::<Transform>(item).ok()?;
@@ -140,16 +140,19 @@ fn dropped_weapon(
     })
 }
 
-fn character(taker: Taker) -> Option<TakerRecord> {
+/// What the run remembers `taker` by. A pawn ends with its level.
+fn remembered(taker: Taker) -> Option<TakerRecord> {
     match taker {
         Taker::Character(id) => Some(TakerRecord::Character(id)),
-        Taker::Seat(_) | Taker::Pawn(_) => None,
+        Taker::Seat(seat) => Some(TakerRecord::Seat(seat)),
+        Taker::Pawn(_) => None,
     }
 }
 
 fn taker(record: TakerRecord) -> Taker {
     match record {
         TakerRecord::Character(id) => Taker::Character(id),
+        TakerRecord::Seat(seat) => Taker::Seat(seat),
     }
 }
 

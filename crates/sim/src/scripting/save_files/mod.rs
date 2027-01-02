@@ -18,7 +18,7 @@ pub use document::{
     LedgerDocument, LevelRecord, RunRecord, SeamCheckpointRecord, SeamPoseRecord, SeatRecord,
 };
 pub use loadout::{LayerRecord, LoadoutRecord};
-pub use maps::{DroppedWeaponRecord, EmptiedPointRecord, MapRecord, TakerRecord};
+pub use maps::{DroppedWeaponRecord, EmptiedPointRecord, MapRecord, TakerRecord, forget_seat};
 pub use saved_at::{format_saved_at, now_unix_seconds};
 pub use slots::{
     SaveDir, Selection, SlotFile, delete_slot, read_selection, read_slot, write_selection,

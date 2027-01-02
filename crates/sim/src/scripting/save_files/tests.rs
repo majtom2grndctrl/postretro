@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use postretro_combat_model::CarriedState;
 use postretro_entities::AmmoReserve;
 use postretro_entities::components::inventory::WIELDABLE_SLOT_CAPACITY;
+use postretro_foundation::Seat;
 
 use super::*;
 use crate::scripting::state_persistence::PersistedValue;
@@ -403,6 +404,53 @@ fn run_file_round_trips_what_was_taken_and_dropped() {
     // What says nothing is not written.
     let plain = lava["emptiedPoints"][0].as_object().unwrap();
     assert!(!plain.contains_key("takers") && !plain.contains_key("keepTaken"));
+}
+
+/// [`run_with_maps`], where players known by these seats alone took and dropped
+/// things too.
+fn run_with_seats(seats: [u16; 2]) -> LedgerDocument {
+    let mut run = run_with_maps();
+    let [first, second] = seats.map(|seat| TakerRecord::Seat(Seat(seat)));
+    let lava = &mut run.maps[0];
+    lava.emptied_points[1].takers.extend([first, second]);
+    let their_own = EmptiedPointRecord {
+        item: "medkit".into(),
+        position: [9.0, 0.0, 0.0],
+        takers: vec![first],
+        keep_taken: true,
+    };
+    lava.emptied_points.push(their_own.clone());
+    lava.dropped_weapons.push(DroppedWeaponRecord {
+        item: "pistol".into(),
+        dropper: Some(first),
+        ..DroppedWeaponRecord::default()
+    });
+    run.maps.push(MapRecord {
+        catalog_id: "ice".into(),
+        emptied_points: vec![their_own],
+        dropped_weapons: Vec::new(),
+    });
+    run
+}
+
+// A point whose only taker is left out must go whole: without takers its entry
+// says that the item is gone for everyone.
+#[test]
+fn a_run_file_leaves_out_who_is_known_by_their_seat_alone() {
+    let bytes = run_with_seats([1, 2]).to_vec().unwrap();
+    assert_eq!(LedgerDocument::from_slice(&bytes).unwrap(), run_with_maps());
+}
+
+#[test]
+fn forgetting_a_seat_leaves_every_other_taker_and_dropper() {
+    let mut run = run_with_seats([1, 2]);
+    forget_seat(&mut run.maps, Seat(2));
+    let mut expected = run_with_seats([1, 2]);
+    expected.maps[0].emptied_points[1].takers.pop();
+    assert_eq!(run, expected);
+
+    forget_seat(&mut run.maps, Seat(1));
+    assert_eq!(run, run_with_maps(), "the map that had only theirs is gone");
 }
 
 #[test]

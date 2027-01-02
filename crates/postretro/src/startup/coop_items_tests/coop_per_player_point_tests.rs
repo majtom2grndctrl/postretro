@@ -20,7 +20,7 @@ fn one_each(items: &[(&str, Spot)], keys: &[(&str, &str)], characters: &[Option<
 }
 
 /// `who` steps to `at` and back out of reach.
-fn visit(coop: &mut Coop, who: usize, at: Spot) {
+pub(super) fn visit(coop: &mut Coop, who: usize, at: Spot) {
     coop.stand(who, at);
     coop.frames(ROUND_TRIP);
     coop.stand(who, ASIDE[who]);
@@ -227,4 +227,25 @@ fn a_kept_point_that_credited_everyone_is_empty_for_everyone_on_return() {
         visit(&mut coop, who, AT);
         assert_eq!(coop.carries(who, "cash").0, 10);
     }
+}
+
+// Nothing but their seat says who they are, so the run knows them while it is
+// kept, at whatever level it is then, and no longer.
+#[test]
+fn a_take_without_a_character_outlasts_the_level_as_long_as_their_seat() {
+    let keys = [("keep_taken", "1")];
+    let mut coop = one_each(&[("shell_box", AT)], &keys, &[Some(1), None]);
+    visit(&mut coop, 2, AT);
+    there_and_back(&mut coop);
+    assert_eq!(coop.who_sees("shell_box", AT), [0, 1]);
+    visit(&mut coop, 2, AT);
+    assert_eq!(coop.carries(2, "shells").0, 8, "they take once");
+    assert_eq!(coop.takes("shell_box"), 1);
+
+    coop.go_to(DESTINATION);
+    coop.leave(2);
+    coop.outlast_the_holds();
+    coop.friends.pop();
+    coop.go_to(SOURCE);
+    assert_eq!(coop.takes("shell_box"), 0);
 }
